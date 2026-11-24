@@ -5,6 +5,7 @@ import java.util.List;
 public class Superpeer extends Node{
     private List<RemoteNode> nodes = new ArrayList<RemoteNode>();
     private List<RemoteNode> superpeers = new ArrayList<RemoteNode>();
+    private List<Message> messageList = new ArrayList<Message>();
     public Superpeer(String ip,int port,String username){
         super(ip,port,username);
         this.superpeer = new RemoteNode();

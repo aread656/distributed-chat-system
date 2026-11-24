@@ -8,8 +8,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.Set;
 import java.util.Scanner;
+import java.util.Set;
 import java.util.UUID;
 @SuppressWarnings({"CallToPrintStackTrace", "UseSpecificCatch"})
 public class Node
@@ -21,8 +21,8 @@ public class Node
     public RemoteNode superpeer;
     public KeyboardListener klistener;
     public NetworkListener nlistener;
-    public List<RemoteNode> remotenodes = new ArrayList<RemoteNode>();
-    private final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<String>());
+    public List<RemoteNode> remotenodes = new ArrayList<>();
+    private final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
 
     // Inner Classes
     public class RemoteNode
@@ -33,11 +33,11 @@ public class Node
     }
 
     public class Message{
-        private UUID id;
-        private Instant time;
-        private RemoteNode sender;
-        private RemoteNode recipient;
-        private String data;
+        private final UUID id;
+        private final Instant time;
+        private final RemoteNode sender;
+        private final RemoteNode recipient;
+        private final String data;
         public Message(String remoteip, int remoteport, String data) {
             this.id = UUID.randomUUID();
             this.time = Instant.now();
@@ -266,7 +266,6 @@ public class Node
                 String r_ip = cmd[1];
                 int r_port = Integer.parseInt(cmd[2]);
                 send(r_ip,r_port,"register "+port+" "+username,username);
-                send(r_ip,r_port,"ping "+port+" "+username,username);
 
             }
         }
