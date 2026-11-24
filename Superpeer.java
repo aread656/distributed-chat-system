@@ -7,6 +7,10 @@ public class Superpeer extends Node{
     private List<RemoteNode> superpeers = new ArrayList<RemoteNode>();
     public Superpeer(String ip,int port,String username){
         super(ip,port,username);
+        this.superpeer = new RemoteNode();
+        this.superpeer.ipaddress = ip;
+        this.superpeer.port = port;
+        this.superpeer.username = username;
     }
     public void addNode(String ip, int port, String username){
         for (RemoteNode rn:nodes){
