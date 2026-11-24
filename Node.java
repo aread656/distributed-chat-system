@@ -2,6 +2,7 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -29,6 +30,31 @@ public class Node
         public String ipaddress;
         public int port;
         public String username;
+    }
+
+    private RemoteNode localNode()
+    {
+        RemoteNode local = new RemoteNode();
+        local.ipaddress = address;
+        local.port = port;
+        local.username = username;
+        return local;
+    }
+
+    public class Message{
+        private final UUID id;
+        private final Instant time;
+        private final RemoteNode sender;
+        private final RemoteNode recipient;
+        private final String data;
+
+        public Message(RemoteNode sender, RemoteNode recipient, String data){
+            this.id = UUID.randomUUID();
+            this.time = Instant.now();
+            this.sender = sender;
+            this.recipient = recipient;
+            this.data = data;
+        }
     }
 
     public class KeyboardListener extends Thread
@@ -161,10 +187,13 @@ public class Node
             if (cmd.length < 4) System.out.println("Usage: send remoteip remoteport message");
             else
             {
-                String remoteip = cmd[1];
-                int remoteport = Integer.parseInt(cmd[2]);
+                RemoteNode recipient = new RemoteNode();
+                recipient.ipaddress = cmd[1];
+                recipient.port = Integer.parseInt(cmd[2]);
+                recipient.username = "";
                 String msg = msgArgsToString(cmd, 3);
-                sendToSuperpeer("receive "+remoteip+" "+remoteport+" "+msg);
+                Message outgoing = new Message(localNode(), recipient, msg);
+                sendToSuperpeer(outgoing);
             }
         }
         else if (cmd[0].equalsIgnoreCase("ping"))
@@ -337,6 +366,27 @@ public class Node
     public void send(String remoteip, int remoteport, String data, String username)
     {
         send(remoteip, remoteport, data, username, UUID.randomUUID().toString());
+    }
+
+    // Sends a chat message using the existing text protocol and its unique ID.
+    public void send(Message message)
+    {
+        send(message.recipient.ipaddress, message.recipient.port,
+                message.data, message.sender.username, message.id.toString());
+    }
+
+    public void sendToSuperpeer(String data, String messageID){
+        try{
+            send(superpeer.ipaddress,superpeer.port,data,username,messageID);
+        }catch(NullPointerException npe){
+            System.out.println("Error: connect to a superpeer first");
+        }
+    }
+
+    public void sendToSuperpeer(Message message){
+        String route = "receive " + message.recipient.ipaddress + " "
+                + message.recipient.port + " " + message.data;
+        sendToSuperpeer(route, message.id.toString());
     }
 
     public void send(String remoteip, int remoteport, String data, String username, String messageID)
