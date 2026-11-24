@@ -33,19 +33,28 @@ public class Node
     }
 
     public class Message{
-        private final UUID id;
+        private final String id;
         private final Instant time;
         private final RemoteNode sender;
         private final RemoteNode recipient;
         private final String data;
         public Message(String remoteip, int remoteport, String data) {
-            this.id = UUID.randomUUID();
+            this(remoteip, remoteport, data, username, null);
+        }
+
+        public Message(String remoteip, int remoteport, String data, String senderUsername) {
+            this(remoteip, remoteport, data, senderUsername, null);
+        }
+
+        public Message(String remoteip, int remoteport, String data, String senderUsername, String messageID) {
+            this.id = messageID == null || messageID.isBlank()
+                    ? UUID.randomUUID().toString() : messageID;
             this.time = Instant.now();
 
             this.sender = new RemoteNode();
             this.sender.ipaddress = address;
             this.sender.port = port;
-            this.sender.username = username;
+            this.sender.username = senderUsername;
 
             this.recipient = new RemoteNode();
             this.recipient.ipaddress = remoteip;
@@ -200,10 +209,10 @@ public class Node
                 String remoteip = cmd[1];
                 int remoteport = Integer.parseInt(cmd[2]);
                 String data = "ping "+port;
-                send(remoteip, remoteport, data, username);
+                send(remoteip, remoteport, data);
 
                 data = "fetch "+port;
-                send(remoteip, remoteport, data, username);
+                send(remoteip, remoteport, data);
             }
         }
         else if (cmd[0].equalsIgnoreCase("fetch"))
@@ -214,7 +223,7 @@ public class Node
                 String remoteip = cmd[1];
                 int remoteport = Integer.parseInt(cmd[2]);
                 String data = "fetch "+port;
-                send(remoteip, remoteport, data, username);
+                send(remoteip, remoteport, data);
             }
         }
         else if (cmd[0].equalsIgnoreCase("add"))
@@ -236,14 +245,14 @@ public class Node
         {
             for(RemoteNode n: remotenodes)
             {
-                send(n.ipaddress, n.port, "ping "+port, username);
+                send(n.ipaddress, n.port, "ping "+port);
             }
         }
         else if (cmd[0].equalsIgnoreCase("fetchall"))
         {
             for(RemoteNode n: remotenodes)
             {
-                send(n.ipaddress, n.port, "fetch "+port, username);
+                send(n.ipaddress, n.port, "fetch "+port);
             }
         }
         else if (cmd[0].equalsIgnoreCase("sendall"))
@@ -254,7 +263,7 @@ public class Node
             else{
                 String msg = msgArgsToString(cmd, 1);
                 for (RemoteNode n : remotenodes){
-                    send(n.ipaddress, n.port, msg, username);
+                    send(n.ipaddress, n.port, msg);
                 }
             }
         }else if (cmd[0].equalsIgnoreCase("join")){
@@ -265,7 +274,7 @@ public class Node
             else{
                 String r_ip = cmd[1];
                 int r_port = Integer.parseInt(cmd[2]);
-                send(r_ip,r_port,"register "+port+" "+username,username);
+                send(r_ip,r_port,"register "+port+" "+username);
 
             }
         }
@@ -278,7 +287,7 @@ public class Node
             else{
                 String remoteip = cmd[1];
                 int remoteport = Integer.parseInt(cmd[2]);
-                send(remoteip,remoteport,"countnodes "+port,username);
+                send(remoteip,remoteport,"countnodes "+port);
             }
         }
         else
@@ -322,7 +331,7 @@ public class Node
         if (parts[0].equalsIgnoreCase("ping"))
         {
             int remoteport = Integer.parseInt(parts[1]);
-            send(remoteip, remoteport, "pong "+port, username);
+            send(remoteip, remoteport, "pong "+port);
             addRemoteNode(remoteip, remoteport);
         }
         else if (parts[0].equalsIgnoreCase("fetch"))
@@ -331,7 +340,7 @@ public class Node
             {
                 String data = "node "+rn.ipaddress+" "+rn.port;
                 int remoteport = Integer.parseInt(parts[1]);
-                send(remoteip, remoteport, data, username);
+                send(remoteip, remoteport, data);
             }
         }
         else if (parts[0].equalsIgnoreCase("node"))
@@ -358,21 +367,24 @@ public class Node
     protected String networkMessageID;
     protected boolean duplicateMessage;
 
-    public void send(String remoteip, int remoteport, String data, String username)
+    public void send(String remoteip, int remoteport, String data)
     {
-        send(remoteip, remoteport, data, username, UUID.randomUUID().toString());
+        send(new Message(remoteip,remoteport,data));
     }
 
-    // Sends a chat message using the existing text protocol and its unique ID.
-    public void send(Message message)
+    public void send(String remoteip, int remoteport, String data, String senderUsername)
     {
-        send(message.recipient.ipaddress, message.recipient.port,
-                message.data, message.sender.username, message.id.toString());
+        send(new Message(remoteip, remoteport, data, senderUsername));
+    }
+
+    public void send(String remoteip, int remoteport, String data, String senderUsername, String messageID)
+    {
+        send(new Message(remoteip, remoteport, data, senderUsername, messageID));
     }
 
     public void sendToSuperpeer(String data, String messageID){
         try{
-            send(superpeer.ipaddress,superpeer.port,data,username,messageID);
+            send(superpeer.ipaddress, superpeer.port, data, username, messageID);
         }catch(NullPointerException npe){
             System.out.println("Error: connect to a superpeer first");
         }
@@ -384,16 +396,17 @@ public class Node
         sendToSuperpeer(route, message.id.toString());
     }
 
-    public void send(String remoteip, int remoteport, String data, String username, String messageID)
+    // Serializes the message's stored sender and ID in the existing text protocol.
+    public void send(Message msg)
     {
-        System.out.println("N> "+username+": "+data+" to "+remoteip+":"+remoteport);
         try
         {
-            byte[] bytes = ("(" +messageID + ") " +username+": "+data).getBytes();
-            InetAddress inet = InetAddress.getByName(remoteip);
-            DatagramSocket ds = new DatagramSocket();
-            DatagramPacket packet = new DatagramPacket(bytes, bytes.length, inet, remoteport);
-            ds.send(packet);
+            byte[] bytes = ("(" +msg.id + ") " +msg.sender.username+": "+msg.data).getBytes();
+            InetAddress inet = InetAddress.getByName(msg.recipient.ipaddress);
+            try (DatagramSocket ds = new DatagramSocket()) {
+                DatagramPacket packet = new DatagramPacket(bytes, bytes.length, inet, msg.recipient.port);
+                ds.send(packet);
+            }
         }
         catch(Exception e)
         {
@@ -402,7 +415,7 @@ public class Node
     }
     public void sendToSuperpeer(String data){
         try{
-            send(superpeer.ipaddress,superpeer.port,data,username);
+            send(superpeer.ipaddress,superpeer.port,data);
         }catch(NullPointerException npe){
             System.out.println("Error: connect to a superpeer first");
         }
@@ -420,7 +433,7 @@ public class Node
         n.port = p;
         remotenodes.add(n);
 
-        send(ip, p, "ping "+port, username);
+        send(ip, p, "ping "+port);
     }
     public String msgArgsToString(String[] cmd, int index){
         StringBuilder msg = new StringBuilder();

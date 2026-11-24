@@ -52,7 +52,7 @@ public class Superpeer extends Node{
                     int r_port = Integer.parseInt(cmd[1]);
                     String r_username = cmd[2];
                     addNode(remoteip, r_port,r_username);
-                    send(remoteip,r_port,"registerresponse "+port+" "+username,username);
+                    send(remoteip,r_port,"registerresponse "+port+" "+username);
                 }catch(Exception e){
                     e.printStackTrace();
                 }
@@ -61,7 +61,7 @@ public class Superpeer extends Node{
             if (cmd.length != 2){return;}
             int count = nodes.size();
             int r_port = Integer.parseInt(cmd[1]);
-            send(remoteip,r_port,"countnodes "+count,username);
+            send(remoteip,r_port,"countnodes "+count);
         }else if (cmd[0].equalsIgnoreCase("connectsuperpeer")){
             if (cmd.length != 4){return;}
             else{
@@ -71,7 +71,7 @@ public class Superpeer extends Node{
                 rn.username = cmd[3];
                 superpeers.add(rn);
                 System.out.println("Registered superpeer "+rn.username+", "+rn.ipaddress+":"+rn.port);
-                send(rn.ipaddress,rn.port,"connectsuperpeerresponse "+address+" "+port+" "+username,username);
+                send(rn.ipaddress,rn.port,"connectsuperpeerresponse "+address+" "+port+" "+username);
             }
         }else if (cmd[0].equalsIgnoreCase("connectsuperpeerresponse")){
             if (cmd.length != 4) return;
@@ -152,7 +152,7 @@ public class Superpeer extends Node{
             else{
                 String r_ip = parts[1];
                 int r_port = Integer.parseInt(parts[2]);
-                send(r_ip,r_port,"connectsuperpeer "+address+" "+port+" "+username,username);
+                send(r_ip,r_port,"connectsuperpeer "+address+" "+port+" "+username);
             }
         }
     }
