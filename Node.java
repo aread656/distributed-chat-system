@@ -32,27 +32,25 @@ public class Node
         public String username;
     }
 
-    private RemoteNode localNode()
-    {
-        RemoteNode local = new RemoteNode();
-        local.ipaddress = address;
-        local.port = port;
-        local.username = username;
-        return local;
-    }
-
     public class Message{
-        private final UUID id;
-        private final Instant time;
-        private final RemoteNode sender;
-        private final RemoteNode recipient;
-        private final String data;
-
-        public Message(RemoteNode sender, RemoteNode recipient, String data){
+        private UUID id;
+        private Instant time;
+        private RemoteNode sender;
+        private RemoteNode recipient;
+        private String data;
+        public Message(String remoteip, int remoteport, String data) {
             this.id = UUID.randomUUID();
             this.time = Instant.now();
-            this.sender = sender;
-            this.recipient = recipient;
+
+            this.sender = new RemoteNode();
+            this.sender.ipaddress = address;
+            this.sender.port = port;
+            this.sender.username = username;
+
+            this.recipient = new RemoteNode();
+            this.recipient.ipaddress = remoteip;
+            this.recipient.port = remoteport;
+
             this.data = data;
         }
     }
@@ -187,13 +185,11 @@ public class Node
             if (cmd.length < 4) System.out.println("Usage: send remoteip remoteport message");
             else
             {
-                RemoteNode recipient = new RemoteNode();
-                recipient.ipaddress = cmd[1];
-                recipient.port = Integer.parseInt(cmd[2]);
-                recipient.username = "";
-                String msg = msgArgsToString(cmd, 3);
-                Message outgoing = new Message(localNode(), recipient, msg);
-                sendToSuperpeer(outgoing);
+                String remoteip = cmd[1];
+                int remoteport = Integer.parseInt(cmd[2]);
+                String data = msgArgsToString(cmd, 3);
+                Message msg = new Message(remoteip,remoteport,data);
+                sendToSuperpeer(msg);
             }
         }
         else if (cmd[0].equalsIgnoreCase("ping"))
