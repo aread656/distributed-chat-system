@@ -52,7 +52,7 @@ public class Superpeer extends Node{
                     int r_port = Integer.parseInt(cmd[1]);
                     String r_username = cmd[2];
                     addNode(remoteip, r_port,r_username);
-                    send(remoteip,r_port,"registerresponse "+port+" "+username);
+                    send(new Message(remoteip, r_port, "registerresponse "+port+" "+username));
                 }catch(Exception e){
                     e.printStackTrace();
                 }
@@ -61,7 +61,7 @@ public class Superpeer extends Node{
             if (cmd.length != 2){return;}
             int count = nodes.size();
             int r_port = Integer.parseInt(cmd[1]);
-            send(remoteip,r_port,"countnodes "+count);
+            send(new Message(remoteip, r_port, "countnodes "+count));
         }else if (cmd[0].equalsIgnoreCase("connectsuperpeer")){
             if (cmd.length != 4){return;}
             else{
@@ -71,7 +71,8 @@ public class Superpeer extends Node{
                 rn.username = cmd[3];
                 superpeers.add(rn);
                 System.out.println("Registered superpeer "+rn.username+", "+rn.ipaddress+":"+rn.port);
-                send(rn.ipaddress,rn.port,"connectsuperpeerresponse "+address+" "+port+" "+username);
+                send(new Message(rn.ipaddress, rn.port,
+                        "connectsuperpeerresponse "+address+" "+port+" "+username));
             }
         }else if (cmd[0].equalsIgnoreCase("connectsuperpeerresponse")){
             if (cmd.length != 4) return;
@@ -93,11 +94,12 @@ public class Superpeer extends Node{
                 }
                 for(RemoteNode node:nodes){
                     if (node.ipaddress.equalsIgnoreCase(r_ip) && node.port == r_port){
-                        send(node.ipaddress,node.port,msg,originalSender,networkMessageID);
+                        send(new Message(node.ipaddress, node.port, msg, originalSender, networkMessageID));
                     }
                 }
                 for(RemoteNode sp:superpeers){
-                    send(sp.ipaddress,sp.port,"broadcast "+r_ip+" "+r_port+" "+msg,sp.username,networkMessageID);
+                    send(new Message(sp.ipaddress, sp.port,
+                            "broadcast "+r_ip+" "+r_port+" "+msg, sp.username, networkMessageID));
                 }
             }
         }else if (cmd[0].equalsIgnoreCase("broadcast")){
@@ -110,11 +112,12 @@ public class Superpeer extends Node{
             }
             for(RemoteNode node:nodes){
                 if (node.ipaddress.equalsIgnoreCase(r_ip) && node.port == r_port){
-                    send(node.ipaddress,node.port,msg,originalSender,networkMessageID);
+                    send(new Message(node.ipaddress, node.port, msg, originalSender, networkMessageID));
                 }
             }
             for (RemoteNode sp:superpeers){
-                send(sp.ipaddress,sp.port,"broadcast "+r_ip+" "+r_port+" "+msg,username,networkMessageID);
+                send(new Message(sp.ipaddress, sp.port,
+                        "broadcast "+r_ip+" "+r_port+" "+msg, username, networkMessageID));
             }
         }else if (cmd[0].equalsIgnoreCase("remove")){
             if (cmd.length != 3) return;
@@ -139,7 +142,8 @@ public class Superpeer extends Node{
                 }
             }
             for (RemoteNode sp:superpeers){
-                send(sp.ipaddress,sp.port,"remove "+r_ip+" "+r_port,sp.username,networkMessageID);
+                send(new Message(sp.ipaddress, sp.port,
+                        "remove "+r_ip+" "+r_port, sp.username, networkMessageID));
             }
         }
     }
@@ -152,7 +156,7 @@ public class Superpeer extends Node{
             else{
                 String r_ip = parts[1];
                 int r_port = Integer.parseInt(parts[2]);
-                send(r_ip,r_port,"connectsuperpeer "+address+" "+port+" "+username);
+                send(new Message(r_ip, r_port, "connectsuperpeer "+address+" "+port+" "+username));
             }
         }
     }
