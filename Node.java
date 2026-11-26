@@ -1,3 +1,4 @@
+import java.io.Serializable;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -11,6 +12,7 @@ import java.util.NoSuchElementException;
 import java.util.Scanner;
 import java.util.Set;
 import java.util.UUID;
+
 @SuppressWarnings({"CallToPrintStackTrace", "UseSpecificCatch"})
 public class Node
 {
@@ -22,45 +24,74 @@ public class Node
     public KeyboardListener klistener;
     public NetworkListener nlistener;
     public List<RemoteNode> remotenodes = new ArrayList<>();
-    private final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
+    protected final List<Message> messageList = Collections.synchronizedList(new ArrayList<>());
+    public final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
 
     // Inner Classes
-    public class RemoteNode
+    public class RemoteNode implements Serializable
     {
-        public String ipaddress;
+        public String address;
         public int port;
         public String username;
     }
 
-    public class Message{
+    public class Message implements Serializable{
         private final String id;
         private final Instant time;
         private final RemoteNode sender;
         private final RemoteNode recipient;
         private final String data;
+
         public Message(String remoteip, int remoteport, String data) {
-            this(remoteip, remoteport, data, username, null);
+            this(remoteip, remoteport, data, username, null, null);
         }
 
         public Message(String remoteip, int remoteport, String data, String senderUsername) {
-            this(remoteip, remoteport, data, senderUsername, null);
+            this(remoteip, remoteport, data, senderUsername, null, null);
         }
 
-        public Message(String remoteip, int remoteport, String data, String senderUsername, String messageID) {
+        public Message(String remoteip, int remoteport, String data,
+                    String senderUsername, String messageID) {
+            this(remoteip, remoteport, data, senderUsername, messageID, null);
+        }
+
+        public Message(String remoteip, int remoteport, String data,
+                    String senderUsername, String messageID, Instant messageTime) {
             this.id = messageID == null || messageID.isBlank()
                     ? UUID.randomUUID().toString() : messageID;
-            this.time = Instant.now();
+
+            this.time = messageTime == null ? Instant.now() : messageTime;
 
             this.sender = new RemoteNode();
-            this.sender.ipaddress = address;
+            this.sender.address = address;
             this.sender.port = port;
             this.sender.username = senderUsername;
 
             this.recipient = new RemoteNode();
-            this.recipient.ipaddress = remoteip;
+            this.recipient.address = normaliseDestinationAddress(remoteip);
             this.recipient.port = remoteport;
 
             this.data = data;
+        }
+
+        public String getId() {
+            return id;
+        }
+        public Instant getTime() {
+            return time;
+        }
+        public RemoteNode getRecipient(){
+            return recipient;
+        }
+        public RemoteNode getSender(){
+            return sender;
+        }
+        public String getData(){
+            return data;
+        }
+        @Override
+        public String toString() {
+            return "[" + time + "] " + sender.username + ": " + data + " (id=" + id + ")";
         }
     }
 
@@ -88,10 +119,10 @@ public class Node
                     if (superpeer == null) return;
                     String ip;
                     try (DatagramSocket routeSocket = new DatagramSocket()) {
-                        routeSocket.connect(InetAddress.getByName(superpeer.ipaddress), superpeer.port);
+                        routeSocket.connect(InetAddress.getByName(superpeer.address), superpeer.port);
                         ip = routeSocket.getLocalAddress().getHostAddress();
                     }
-                    send(new Message(superpeer.ipaddress, superpeer.port, "remove "+ip+" "+port));
+                    send(new Message(superpeer.address, superpeer.port, "remove "+ip+" "+port));
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
@@ -150,6 +181,20 @@ public class Node
         this.address = ip;
         this.port = port;
         this.username = username;
+    }
+
+    private String normaliseDestinationAddress(String dst){
+        if (dst == null) return null;
+        try {
+            InetAddress resolved = InetAddress.getByName(dst);
+            InetAddress local = InetAddress.getByName(address);
+            if (resolved.isLoopbackAddress() && !local.isLoopbackAddress()) {
+                return local.getHostAddress();
+            }
+        } catch (UnknownHostException ignored) {
+            // Leave unresolved hostnames unchanged; send() will report resolution errors.
+        }
+        return dst;
     }
 
     // Main method
@@ -239,21 +284,21 @@ public class Node
         {
             for(RemoteNode n: remotenodes)
             {
-                System.out.println("Remote Node: "+n.ipaddress+":"+n.port);
+                System.out.println("Remote Node: "+n.address+":"+n.port);
             }
         }
         else if (cmd[0].equalsIgnoreCase("pingall"))
         {
             for(RemoteNode n: remotenodes)
             {
-                send(new Message(n.ipaddress, n.port, "ping "+port));
+                send(new Message(n.address, n.port, "ping "+port));
             }
         }
         else if (cmd[0].equalsIgnoreCase("fetchall"))
         {
             for(RemoteNode n: remotenodes)
             {
-                send(new Message(n.ipaddress, n.port, "fetch "+port));
+                send(new Message(n.address, n.port, "fetch "+port));
             }
         }
         else if (cmd[0].equalsIgnoreCase("sendall"))
@@ -264,12 +309,12 @@ public class Node
             else{
                 String msg = msgArgsToString(cmd, 1);
                 for (RemoteNode n : remotenodes){
-                    send(new Message(n.ipaddress, n.port, msg));
+                    send(new Message(n.address, n.port, msg));
                 }
             }
         }else if (cmd[0].equalsIgnoreCase("join")){
             if (this.superpeer != null){
-                System.out.println("You already have a superpeer! "+this.superpeer.ipaddress+":"+this.superpeer.port);
+                System.out.println("You already have a superpeer! "+this.superpeer.address+":"+this.superpeer.port);
             }
             if (cmd.length != 3){System.out.println("Usage: join superip superport");}
             else{
@@ -297,18 +342,28 @@ public class Node
         }
     }
 
-    public void network(String remoteip, String line)
-    {
-        duplicateMessage = false;
-        // Keep the message identifier separate from the username and payload so
-        // forwarded packets can be sent with the original identifier intact.
+    public void network(String remoteip, String line){
+        networkMessageAccepted = false;
+        networkMessageTime = Instant.now();
+
         String messageID = null;
-        if (line.startsWith("("))
-        {
+
+        if (line.startsWith("(")){
             int idEnd = line.indexOf(") ");
             if (idEnd > 1)
             {
-                messageID = line.substring(1, idEnd);
+                String[] metadata = line.substring(1, idEnd).split("\\|", 2);
+                messageID = metadata[0];
+                if (metadata.length == 2) {
+                    try {
+                        networkMessageTime = Instant.ofEpochMilli(
+                                Long.parseLong(metadata[1]));
+                    } catch (NumberFormatException e) {
+                        System.out.println("Ignoring packet with invalid timestamp");
+                        return;
+                    }
+                }
+
                 line = line.substring(idEnd + 2);
             }
         }
@@ -318,14 +373,23 @@ public class Node
             System.out.println("Ignoring packet without a username from "+remoteip);
             return;
         }
+        // Assign legacy packets an ID before forwarding so every hop can deduplicate them.
+        if (messageID == null || messageID.isBlank())
+        {
+            messageID = UUID.randomUUID().toString();
+        }
         String remoteUsername = line.substring(0, separator);
         String message = line.substring(separator + 2);
         if (messageID != null && !seenMessageIDs.add(messageID))
         {
-            duplicateMessage = true;
             System.out.println("Ignoring duplicate message "+messageID+" from "+remoteip);
             return;
         }
+        networkMessageAccepted = true;
+        Message received = new Message(address, port, message, remoteUsername, messageID);
+        received.sender.address = remoteip;
+        received.sender.port = -1; // The UDP source port is not included in this method's arguments.
+        messageList.add(received);
         System.out.println("N> "+remoteUsername+": "+message+" from "+remoteip);
         networkMessageID = messageID;
         String[] parts = message.split(" ");
@@ -339,7 +403,7 @@ public class Node
         {
             for(RemoteNode rn: remotenodes)
             {
-                String data = "node "+rn.ipaddress+" "+rn.port;
+                String data = "node "+rn.address+" "+rn.port;
                 int remoteport = Integer.parseInt(parts[1]);
                 send(new Message(remoteip, remoteport, data));
             }
@@ -356,7 +420,7 @@ public class Node
         }else if (parts[0].equalsIgnoreCase("registerresponse")){
             if (parts.length != 3){return;}
             this.superpeer = new RemoteNode();
-            this.superpeer.ipaddress = remoteip;
+            this.superpeer.address = remoteip;
             this.superpeer.port = Integer.parseInt(parts[1]);
             this.superpeer.username = parts[2];
             send(new Message(remoteip, Integer.parseInt(parts[1]), "ping "+port, parts[2]));
@@ -366,16 +430,16 @@ public class Node
     }
 
     protected String networkMessageID;
-    protected boolean duplicateMessage;
-
+    protected Instant networkMessageTime;
+    protected boolean networkMessageAccepted;
     public void sendToSuperpeer(Message message){
         if (superpeer == null){
             System.out.println("Error: connect to a superpeer first");
             return;
         }
-        String route = "receive " + message.recipient.ipaddress + " "
+        String data = "receive " + message.recipient.address + " "
                 + message.recipient.port + " " + message.data;
-        send(new Message(superpeer.ipaddress, superpeer.port, route, username, message.id));
+        send(new Message(superpeer.address, superpeer.port, data, username, message.id,message.time));
     }
 
     // Serializes the message's stored sender and ID in the existing text protocol.
@@ -383,11 +447,12 @@ public class Node
     {
         try
         {
-            byte[] bytes = ("(" +msg.id + ") " +msg.sender.username+": "+msg.data).getBytes();
-            InetAddress inet = InetAddress.getByName(msg.recipient.ipaddress);
+            byte[] bytes = ("(" + msg.id + "|" + msg.time.toEpochMilli()+ ") " + msg.sender.username + ": " + msg.data).getBytes();
+            InetAddress inet = InetAddress.getByName(msg.recipient.address);
             try (DatagramSocket ds = new DatagramSocket()) {
                 DatagramPacket packet = new DatagramPacket(bytes, bytes.length, inet, msg.recipient.port);
                 ds.send(packet);
+                messageList.add(msg);
             }
         }
         catch(Exception e)
@@ -395,15 +460,22 @@ public class Node
             e.printStackTrace();
         }
     }
+
+    public List<Message> getMessageList()
+    {
+        synchronized (messageList) {
+            return new ArrayList<>(messageList);
+        }
+    }
     public void addRemoteNode(String ip, int p)
     {
         for(RemoteNode rn: remotenodes)
         {
-            if (rn.ipaddress.equalsIgnoreCase(ip) && rn.port == p)
+            if (rn.address.equalsIgnoreCase(ip) && rn.port == p)
                 return;
         }
         RemoteNode n = new RemoteNode();
-        n.ipaddress = ip;
+        n.address = ip;
         n.port = p;
         remotenodes.add(n);
 
