@@ -5,20 +5,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-@SuppressWarnings({"CallToPrintStackTrace", "UseSpecificCatch","UnnecessaryReturnStatement"})
-public class Superpeer extends Node{
+@SuppressWarnings({"CallToPrintStackTrace", "UseSpecificCatch", "UnnecessaryReturnStatement"})
+public class Superpeer extends Node
+{
     private final List<RemoteNode> nodes = new ArrayList<>();
     private final List<RemoteNode> superpeers = new ArrayList<>();
     private final Map<String,Message> messageList = new ConcurrentHashMap<>();
-    public Superpeer(String ip,int port,String username){
+    public Superpeer(String ip, int port, String username)
+    {
         super(ip,port,username);
         this.superpeer = new RemoteNode();
         this.superpeer.address = ip;
         this.superpeer.port = port;
         this.superpeer.username = username;
     }
-    public void addNode(String ip, int port, String username){
-        for (RemoteNode rn:nodes){
+    public void addNode(String ip, int port, String username)
+    {
+        for (RemoteNode rn : nodes){
             if (rn.address.equalsIgnoreCase(ip) && rn.port == port){
                 return;
             }
@@ -28,10 +31,12 @@ public class Superpeer extends Node{
         node.port = port;
         node.username = username;
         nodes.add(node);
-        System.out.println("Registered node "+username+" on "+ip+":"+port);
+        System.out.println("Registered node " + username + " on " + ip + ":" + port);
     }
+
     @Override
-    public void network(String remoteip, String line){
+    public void network(String remoteip, String line)
+    {
         super.network(remoteip, line);
         // The base handler rejects malformed and duplicate packets. Do not route them.
         if (!networkMessageAccepted) return;
@@ -43,21 +48,21 @@ public class Superpeer extends Node{
         int separator = line.indexOf(": ");
         if (separator < 0)
         {
-            System.out.println("Ignoring packet without a username from "+remoteip);
+            System.out.println("Ignoring packet without a username from " + remoteip);
             return;
         }
         String message = line.substring(separator + 2);
         String originalSender = line.substring(0, separator);
         String[] cmd = message.split(" ");
-        /*Tells the superpeer when an ordinary node wishes to join*/
+        // Tells the superpeer when an ordinary node wishes to join.
         if (cmd[0].equalsIgnoreCase("register")){
             if (cmd.length != 3) return;
             else{
                 try{
                     int r_port = Integer.parseInt(cmd[1]);
                     String r_username = cmd[2];
-                    addNode(remoteip, r_port,r_username);
-                    Message msg = new Message(remoteip, r_port, "registerresponse "+port+" "+username);
+                    addNode(remoteip, r_port, r_username);
+                    Message msg = new Message(remoteip, r_port, "registerresponse " + port + " " + username);
                     send(msg);
                     // need to send chat history to the new node
                     //send(new Message(this.address,this.port,"synchistories"));
@@ -80,8 +85,9 @@ public class Superpeer extends Node{
                 rn.port = Integer.parseInt(cmd[2]);
                 rn.username = cmd[3];
                 superpeers.add(rn);
-                System.out.println("Registered superpeer "+rn.username+", "+rn.address+":"+rn.port);
-                Message msg = new Message(rn.address, rn.port,"connectsuperpeerresponse "+address+" "+port+" "+username);
+                System.out.println("Registered superpeer " + rn.username + ", " + rn.address + ":" + rn.port);
+                Message msg = new Message(rn.address, rn.port,
+                        "connectsuperpeerresponse " + address + " " + port + " " + username);
                 send(msg);
             }
         }else if (cmd[0].equalsIgnoreCase("connectsuperpeerresponse")){
@@ -91,9 +97,9 @@ public class Superpeer extends Node{
             rn.port = Integer.parseInt(cmd[2]);
             rn.username = cmd[3];
             superpeers.add(rn);
-            System.out.println("Connected to superpeer "+rn.username+", "+rn.address+":"+rn.port);
+            System.out.println("Connected to superpeer " + rn.username + ", " + rn.address + ":" + rn.port);
         }else if (cmd[0].equalsIgnoreCase("receive")){
-            // super.ip, super.port, receive targetip targetport msg, super.username
+            // superpeer IP and port, target IP and port, message, and superpeer username.
             if (cmd.length <4) return;
             else{
                 String r_ip = cmd[1];
@@ -101,18 +107,22 @@ public class Superpeer extends Node{
                 String data = msgArgsToString(cmd,3);
                 if (r_ip.equalsIgnoreCase(this.address) && r_port == this.port){
                     System.out.println(data);
-                    Message msg = new Message(address,port,data,originalSender,networkMessageID,networkMessageTime,networkMessageLogicalTime);
+                    Message msg = new Message(address, port, data, originalSender, networkMessageID,
+                            networkMessageTime, networkMessageLogicalTime);
                     messageList.putIfAbsent(msg.getId(), msg);
                 }else{
-                    for(RemoteNode node:nodes){
+                    for (RemoteNode node : nodes){
                         if (node.address.equalsIgnoreCase(r_ip) && node.port == r_port){
-                            Message msg = new Message(node.address, node.port, data, originalSender, networkMessageID,networkMessageTime,networkMessageLogicalTime);
+                            Message msg = new Message(node.address, node.port, data, originalSender,
+                                    networkMessageID, networkMessageTime, networkMessageLogicalTime);
                             send(msg);
                             messageList.putIfAbsent(msg.getId(),msg);
                         }
                     }
-                    for(RemoteNode sp:superpeers){
-                        Message msg = new Message(sp.address, sp.port,"broadcast "+r_ip+" "+r_port+" "+data, originalSender, networkMessageID,networkMessageTime,networkMessageLogicalTime);
+                    for (RemoteNode sp : superpeers){
+                        Message msg = new Message(sp.address, sp.port,
+                                "broadcast " + r_ip + " " + r_port + " " + data, originalSender,
+                                networkMessageID, networkMessageTime, networkMessageLogicalTime);
                         send(msg);
                         messageList.putIfAbsent(msg.getId(),msg);
                     }
@@ -124,20 +134,23 @@ public class Superpeer extends Node{
             int r_port = Integer.parseInt(cmd[2]);
             String data = msgArgsToString(cmd, 3);
             if (r_ip.equalsIgnoreCase(this.address) && r_port == this.port){
-                Message msg = new Message(this.address, this.port, data, originalSender, networkMessageID,networkMessageTime,networkMessageLogicalTime);
+                Message msg = new Message(this.address, this.port, data, originalSender, networkMessageID,
+                        networkMessageTime, networkMessageLogicalTime);
                 System.out.println(data);
                 messageList.putIfAbsent(msg.getId(), msg);
             } else {
-                for(RemoteNode node:nodes){
+                for (RemoteNode node : nodes){
                     if (node.address.equalsIgnoreCase(r_ip) && node.port == r_port){
-                        Message msg = new Message(node.address, node.port, data, originalSender, networkMessageID,networkMessageTime,networkMessageLogicalTime);
+                        Message msg = new Message(node.address, node.port, data, originalSender,
+                                networkMessageID, networkMessageTime, networkMessageLogicalTime);
                         send(msg);
                         messageList.putIfAbsent(msg.getId(),msg);
                     }
                 }
-                for (RemoteNode sp:superpeers){
-                    Message msg = new Message(sp.address, sp.port,"broadcast "+r_ip+" "+r_port+" "+data,
-                            originalSender, networkMessageID, networkMessageTime,networkMessageLogicalTime);
+                for (RemoteNode sp : superpeers){
+                    Message msg = new Message(sp.address, sp.port,
+                            "broadcast " + r_ip + " " + r_port + " " + data,
+                            originalSender, networkMessageID, networkMessageTime, networkMessageLogicalTime);
                     send(msg);
                     messageList.putIfAbsent(msg.getId(),msg);
                 }
@@ -155,7 +168,7 @@ public class Superpeer extends Node{
                 RemoteNode n = it.next();
                 if (n.address.equalsIgnoreCase(r_ip) && n.port == r_port){
                     it.remove();
-                    System.out.println("Removed node "+n.username+" at "+n.address+":"+r_port);
+                    System.out.println("Removed node " + n.username + " at " + n.address + ":" + r_port);
                 }
             }
             for (java.util.Iterator<RemoteNode> it = remotenodes.iterator(); it.hasNext();){
@@ -165,8 +178,8 @@ public class Superpeer extends Node{
                 }
             }
             for (RemoteNode sp:superpeers){
-                Message msg = new Message(sp.address, sp.port,"remove "+r_ip+" "+r_port,
-                        sp.username, networkMessageID,networkMessageTime,networkMessageLogicalTime);
+                Message msg = new Message(sp.address, sp.port, "remove " + r_ip + " " + r_port,
+                        sp.username, networkMessageID, networkMessageTime, networkMessageLogicalTime);
                 send(msg);
             }
         }else if (cmd[0].equalsIgnoreCase("gethistory")){
@@ -204,7 +217,8 @@ public class Superpeer extends Node{
         }
     }
     @Override
-    public void keyboard(String line){
+    public void keyboard(String line)
+    {
         super.keyboard(line);
         String[] parts = line.split(" ");
         if (parts[0].equalsIgnoreCase("connectsuperpeer")){
@@ -212,7 +226,8 @@ public class Superpeer extends Node{
             else{
                 String r_ip = parts[1];
                 int r_port = Integer.parseInt(parts[2]);
-                Message msg = new Message(r_ip, r_port, "connectsuperpeer "+address+" "+port+" "+username);
+                Message msg = new Message(r_ip, r_port,
+                        "connectsuperpeer " + address + " " + port + " " + username);
                 send(msg);
             }
         }else if (parts[0].equalsIgnoreCase("gethistory")){
@@ -229,7 +244,8 @@ public class Superpeer extends Node{
             }
         }
     }
-    public void sendHistory(String remoteip,int remoteport){
+    public void sendHistory(String remoteip, int remoteport)
+    {
         StringBuilder history = new StringBuilder();
         for (Message msg:messageList.values()){
             history.append(msg.getId()).append("|")
@@ -240,12 +256,16 @@ public class Superpeer extends Node{
         }
         send(new Message(remoteip, remoteport, "nodehistoryresponse " + history));
     }
-    public void listNodes(){
-        for(RemoteNode rn:nodes){
-            System.out.println("Node: "+rn.address+":"+rn.port);
+
+    public void listNodes()
+    {
+        for (RemoteNode rn : nodes){
+            System.out.println("Node: " + rn.address + ":" + rn.port);
         }
     }
-    public static void main(String args[]){
+
+    public static void main(String[] args)
+    {
         try{
             String ip = InetAddress.getLocalHost().getHostAddress();
             int port = Integer.parseInt(args[0]);
