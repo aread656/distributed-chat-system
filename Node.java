@@ -27,6 +27,7 @@ public class Node
     protected final List<Message> messageList = Collections.synchronizedList(new ArrayList<>());
     public final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
     public long logicalTime;
+    public List<RemoteNode> knownSuperpeers = new ArrayList<>();
 
     // Inner Classes
     public class RemoteNode implements Serializable
@@ -265,6 +266,7 @@ public class Node
                 int remoteport = Integer.parseInt(cmd[2]);
                 String data = msgArgsToString(cmd, 3);
                 Message msg = new Message(remoteip,remoteport,data);
+                messageList.add(msg);
                 sendToSuperpeer(msg);
             }
         }
@@ -355,6 +357,17 @@ public class Node
                 String remoteip = cmd[1];
                 int remoteport = Integer.parseInt(cmd[2]);
                 send(new Message(remoteip, remoteport, "countnodes "+port));
+            }
+        }else if (cmd[0].equalsIgnoreCase("viewchathistory")){
+            if (cmd.length != 2){System.out.println("Usage: viewchathistory num_messages");}
+            else{
+                int numMessages = Integer.parseInt(cmd[1]);
+                //bind maximum to list size
+                numMessages = numMessages > messageList.size() ? messageList.size() : numMessages;
+                for (int i = numMessages-1; i<=0; i--){
+                    Message msg = messageList.get(i);
+                    System.out.println(msg.getTime()+"|"+msg.getSender().username+": "+msg.getData());
+                }
             }
         }
         else
@@ -464,7 +477,10 @@ public class Node
                 String sender = cmd[2];
                 String data = cmd[3];
                 long lTime = Long.parseLong(cmd[4]);
-                messageList.add(new Message(address,port,data,sender,id,time,lTime));
+                if (seenMessageIDs.add(id)){
+                    messageList.add(new Message(address,port,data,sender,id,time,lTime));
+                }
+                updateLogicalTime(lTime);
             }
             System.out.println("Received chat history from superpeer");
         }
