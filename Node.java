@@ -437,6 +437,20 @@ public class Node
             send(new Message(remoteip, Integer.parseInt(parts[1]), "ping "+port, parts[2]));
         }else if (parts[0].equalsIgnoreCase("remove")){
             // A removal notification is informational for ordinary nodes.
+        }else if (parts[0].equalsIgnoreCase("nodehistoryresponse")){
+            String history = message.substring("nodehistoryresponse ".length());
+            String[] messages = history.split("\n");
+            for (String msg:messages){
+                String[] cmd = msg.split("\\|",5);
+                if (cmd.length != 5){return;}
+                String id = cmd[0];
+                Instant time = Instant.parse(cmd[1]);
+                String sender = cmd[2];
+                String data = cmd[3];
+                long lTime = Long.parseLong(cmd[4]);
+                messageList.add(new Message(address,port,data,sender,id,time,lTime));
+            }
+            System.out.println("Received chat history from superpeer");
         }
     }
 

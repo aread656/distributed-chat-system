@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class Superpeer extends Node{
     private final List<RemoteNode> nodes = new ArrayList<>();
     private final List<RemoteNode> superpeers = new ArrayList<>();
-    private final Map<String,Message> messageList = new ConcurrentHashMap();
+    private final Map<String,Message> messageList = new ConcurrentHashMap<>();
     public Superpeer(String ip,int port,String username){
         super(ip,port,username);
         this.superpeer = new RemoteNode();
@@ -59,6 +59,9 @@ public class Superpeer extends Node{
                     addNode(remoteip, r_port,r_username);
                     Message msg = new Message(remoteip, r_port, "registerresponse "+port+" "+username);
                     send(msg);
+                    // need to send chat history to the new node
+                    //send(new Message(this.address,this.port,"synchistories"));
+                    sendHistory(remoteip, r_port);
                 }catch(Exception e){
                     e.printStackTrace();
                 }
@@ -194,6 +197,10 @@ public class Superpeer extends Node{
                 messageList.putIfAbsent(id,new_msg);
                 System.out.println(new_msg);
             }
+        }else if (cmd[0].equalsIgnoreCase("synchistories")){
+            for (RemoteNode sp:superpeers){
+                send(new Message(sp.address,sp.port,"gethistory "+address+" "+port));
+            }
         }
     }
     @Override
@@ -221,6 +228,17 @@ public class Superpeer extends Node{
                 send(new Message(sp.address,sp.port,"gethistory "+address+" "+port));
             }
         }
+    }
+    public void sendHistory(String remoteip,int remoteport){
+        StringBuilder history = new StringBuilder();
+        for (Message msg:messageList.values()){
+            history.append(msg.getId()).append("|")
+               .append(msg.getTime()).append("|")
+               .append(msg.getSender().username).append("|")
+               .append(msg.getData()).append("|")
+               .append(msg.getLogicalTime()).append("\n");
+        }
+        send(new Message(remoteip, remoteport, "nodehistoryresponse " + history));
     }
     public void listNodes(){
         for(RemoteNode rn:nodes){
