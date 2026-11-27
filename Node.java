@@ -26,6 +26,7 @@ public class Node
     public List<RemoteNode> remotenodes = new ArrayList<>();
     protected final List<Message> messageList = Collections.synchronizedList(new ArrayList<>());
     public final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
+    public long logicalTime;
 
     // Inner Classes
     public class RemoteNode implements Serializable
@@ -41,22 +42,23 @@ public class Node
         private final RemoteNode sender;
         private final RemoteNode recipient;
         private final String data;
+        private final long logicalTime;
 
         public Message(String remoteip, int remoteport, String data) {
-            this(remoteip, remoteport, data, username, null, null);
+            this(remoteip, remoteport, data, username, null, null,nextLogicalTime());
         }
 
         public Message(String remoteip, int remoteport, String data, String senderUsername) {
-            this(remoteip, remoteport, data, senderUsername, null, null);
+            this(remoteip, remoteport, data, senderUsername, null, null,nextLogicalTime());
         }
 
         public Message(String remoteip, int remoteport, String data,
                     String senderUsername, String messageID) {
-            this(remoteip, remoteport, data, senderUsername, messageID, null);
+            this(remoteip, remoteport, data, senderUsername, messageID, null,nextLogicalTime());
         }
 
-        public Message(String remoteip, int remoteport, String data,
-                    String senderUsername, String messageID, Instant messageTime) {
+        public Message(String remoteip, int remoteport, String data, String senderUsername, 
+                    String messageID, Instant messageTime, long logicalTime) {
             this.id = messageID == null || messageID.isBlank()
                     ? UUID.randomUUID().toString() : messageID;
 
@@ -72,6 +74,8 @@ public class Node
             this.recipient.port = remoteport;
 
             this.data = data;
+
+            this.logicalTime = logicalTime;
         }
 
         public String getId() {
@@ -88,6 +92,9 @@ public class Node
         }
         public String getData(){
             return data;
+        }
+        public long getLogicalTime(){
+            return logicalTime;
         }
         @Override
         public String toString() {
@@ -352,20 +359,24 @@ public class Node
             int idEnd = line.indexOf(") ");
             if (idEnd > 1)
             {
-                String[] metadata = line.substring(1, idEnd).split("\\|", 2);
+                String[] metadata = line.substring(1, idEnd).split("\\|", 3);
                 messageID = metadata[0];
-                if (metadata.length == 2) {
+                long receivedLogicalTime = 0;
+                if (metadata.length == 3) {
                     try {
                         networkMessageTime = Instant.ofEpochMilli(
                                 Long.parseLong(metadata[1]));
+                        receivedLogicalTime = Long.parseLong(metadata[2]);
+                        networkMessageLogicalTime = receivedLogicalTime;
+                        updateLogicalTime(receivedLogicalTime);
                     } catch (NumberFormatException e) {
                         System.out.println("Ignoring packet with invalid timestamp");
                         return;
                     }
                 }
-
                 line = line.substring(idEnd + 2);
             }
+            
         }
         int separator = line.indexOf(": ");
         if (separator < 0)
@@ -386,7 +397,7 @@ public class Node
             return;
         }
         networkMessageAccepted = true;
-        Message received = new Message(address, port, message, remoteUsername, messageID);
+        Message received = new Message(address, port, message, remoteUsername, messageID,networkMessageTime,networkMessageLogicalTime);
         received.sender.address = remoteip;
         received.sender.port = -1; // The UDP source port is not included in this method's arguments.
         messageList.add(received);
@@ -432,6 +443,7 @@ public class Node
     protected String networkMessageID;
     protected Instant networkMessageTime;
     protected boolean networkMessageAccepted;
+    protected long networkMessageLogicalTime;
     public void sendToSuperpeer(Message message){
         if (superpeer == null){
             System.out.println("Error: connect to a superpeer first");
@@ -439,7 +451,7 @@ public class Node
         }
         String data = "receive " + message.recipient.address + " "
                 + message.recipient.port + " " + message.data;
-        send(new Message(superpeer.address, superpeer.port, data, username, message.id,message.time));
+        send(new Message(superpeer.address, superpeer.port, data, username, message.id,message.time,message.logicalTime));
     }
 
     // Serializes the message's stored sender and ID in the existing text protocol.
@@ -447,7 +459,7 @@ public class Node
     {
         try
         {
-            byte[] bytes = ("(" + msg.id + "|" + msg.time.toEpochMilli()+ ") " + msg.sender.username + ": " + msg.data).getBytes();
+            byte[] bytes = ("(" + msg.id + "|" + msg.time.toEpochMilli()+ "|"+msg.logicalTime+") " + msg.sender.username + ": " + msg.data).getBytes();
             InetAddress inet = InetAddress.getByName(msg.recipient.address);
             try (DatagramSocket ds = new DatagramSocket()) {
                 DatagramPacket packet = new DatagramPacket(bytes, bytes.length, inet, msg.recipient.port);
@@ -461,11 +473,21 @@ public class Node
         }
     }
 
-    public List<Message> getMessageList()
-    {
-        synchronized (messageList) {
-            return new ArrayList<>(messageList);
-        }
+    //AI Assisted
+    //returns a sorted version of local messageList
+    //if Lamport timestamps are equal, UUIDs are tiebreakers
+    public List<Message> getMessageList(){
+        List<Message> sorted = new ArrayList<>(messageList);
+        sorted.sort(
+            (m1, m2) -> {
+                int result = Long.compare(m1.getLogicalTime(), m2.getLogicalTime());
+
+                if (result == 0) {
+                    return m1.getId().compareTo(m2.getId());
+                }
+                return result;
+            });
+        return sorted;
     }
     public void addRemoteNode(String ip, int p)
     {
@@ -488,5 +510,11 @@ public class Node
             msg.append(cmd[i]);
         }
         return msg.toString();
+    }
+    public synchronized long nextLogicalTime(){
+        return ++logicalTime;
+    }
+    public synchronized void updateLogicalTime(long netTime){
+        logicalTime = Math.max(logicalTime,netTime)+1;
     }
 }
