@@ -17,6 +17,7 @@ import java.util.UUID;
 public class Node
 {
     // Variables and containers
+    public String id = UUID.randomUUID().toString();
     public int port = 5000;
     public String address;
     public String username;
@@ -369,6 +370,16 @@ public class Node
                     System.out.println(msg.getTime()+"|"+msg.getSender().username+": "+msg.getData());
                 }
             }
+        }else if (cmd[0].equalsIgnoreCase("get")){
+            if (cmd.length != 2){System.out.println("Usage: get message_id");}
+            else{
+                Message item = getMessage(cmd[1]);
+                if (item!=null){
+                    System.out.println(item);
+                }else{
+                    System.out.println("Invalid id. Check the list of messages using \"viewchathistory num_messages\"");
+                }
+            }
         }
         else
         {
@@ -561,6 +572,12 @@ public class Node
             msg.append(cmd[i]);
         }
         return msg.toString();
+    }
+    public Message getMessage(String id){
+        for(Message msg:messageList){
+            if (msg.id.equals(id)){return msg;}
+        }
+        return null;
     }
     public synchronized long nextLogicalTime()
     {
