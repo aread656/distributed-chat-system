@@ -9,7 +9,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public class Superpeer extends Node
 {
     private final List<RemoteNode> nodes = new ArrayList<>();
-    private final List<RemoteNode> superpeers = new ArrayList<>();
     private final Map<String,Message> messageList = new ConcurrentHashMap<>();
     public Superpeer(String ip, int port, String username)
     {
@@ -84,7 +83,7 @@ public class Superpeer extends Node
                 rn.address = cmd[1];
                 rn.port = Integer.parseInt(cmd[2]);
                 rn.username = cmd[3];
-                superpeers.add(rn);
+                knownSuperpeers.add(rn);
                 System.out.println("Registered superpeer " + rn.username + ", " + rn.address + ":" + rn.port);
                 Message msg = new Message(rn.address, rn.port,
                         "connectsuperpeerresponse " + address + " " + port + " " + username);
@@ -96,7 +95,7 @@ public class Superpeer extends Node
             rn.address = cmd[1];
             rn.port = Integer.parseInt(cmd[2]);
             rn.username = cmd[3];
-            superpeers.add(rn);
+            knownSuperpeers.add(rn);
             System.out.println("Connected to superpeer " + rn.username + ", " + rn.address + ":" + rn.port);
         }else if (cmd[0].equalsIgnoreCase("receive")){
             // superpeer IP and port, target IP and port, message, and superpeer username.
@@ -119,7 +118,7 @@ public class Superpeer extends Node
                             messageList.putIfAbsent(msg.getId(),msg);
                         }
                     }
-                    for (RemoteNode sp : superpeers){
+                    for (RemoteNode sp : knownSuperpeers){
                         Message msg = new Message(sp.address, sp.port,
                                 "broadcast " + r_ip + " " + r_port + " " + data, originalSender,
                                 networkMessageID, networkMessageTime, networkMessageLogicalTime);
@@ -147,7 +146,7 @@ public class Superpeer extends Node
                         messageList.putIfAbsent(msg.getId(),msg);
                     }
                 }
-                for (RemoteNode sp : superpeers){
+                for (RemoteNode sp : knownSuperpeers){
                     Message msg = new Message(sp.address, sp.port,
                             "broadcast " + r_ip + " " + r_port + " " + data,
                             originalSender, networkMessageID, networkMessageTime, networkMessageLogicalTime);
@@ -177,7 +176,7 @@ public class Superpeer extends Node
                     it.remove();
                 }
             }
-            for (RemoteNode sp:superpeers){
+            for (RemoteNode sp:knownSuperpeers){
                 Message msg = new Message(sp.address, sp.port, "remove " + r_ip + " " + r_port,
                         sp.username, networkMessageID, networkMessageTime, networkMessageLogicalTime);
                 send(msg);
@@ -211,7 +210,7 @@ public class Superpeer extends Node
                 System.out.println(new_msg);
             }
         }else if (cmd[0].equalsIgnoreCase("synchistories")){
-            for (RemoteNode sp:superpeers){
+            for (RemoteNode sp:knownSuperpeers){
                 send(new Message(sp.address,sp.port,"gethistory "+address+" "+port));
             }
         }
@@ -239,7 +238,7 @@ public class Superpeer extends Node
                 }
             }
         }else if (parts[0].equalsIgnoreCase("synchistories")){
-            for (RemoteNode sp:superpeers){
+            for (RemoteNode sp:knownSuperpeers){
                 send(new Message(sp.address,sp.port,"gethistory "+address+" "+port));
             }
         }
