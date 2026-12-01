@@ -213,6 +213,11 @@ public class Superpeer extends Node
             for (RemoteNode sp:knownSuperpeers){
                 send(new Message(sp.address,sp.port,"gethistory "+address+" "+port));
             }
+        }else if (cmd[0].equalsIgnoreCase("sendsuperpeers")){
+            if (cmd.length != 3){return;}
+            String r_ip = cmd[1];
+            int r_port = Integer.parseInt(cmd[2]);
+            sendKnownSuperpeers(r_ip, r_port);
         }
     }
     @Override
@@ -254,6 +259,14 @@ public class Superpeer extends Node
                .append(msg.getLogicalTime()).append("\n");
         }
         send(new Message(remoteip, remoteport, "nodehistoryresponse " + history));
+    }
+    public void sendKnownSuperpeers(String remoteip, int remoteport){
+        StringBuilder knownSpeers = new StringBuilder();
+        for (RemoteNode sp:knownSuperpeers){
+            knownSpeers.append(sp.getAddress()).append("|").append(sp.getPort())
+            .append("|").append(sp.getUsername()).append("\n");
+        }
+        send(new Message(remoteip, remoteport, "sendsuperpeersresponse " + knownSpeers));
     }
 
     public void listNodes()

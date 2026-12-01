@@ -28,7 +28,7 @@ public class Node
     protected final List<Message> messageList = Collections.synchronizedList(new ArrayList<>());
     public final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
     public long logicalTime;
-    public List<RemoteNode> knownSuperpeers = new ArrayList<>();
+    public Set<RemoteNode> knownSuperpeers = Collections.synchronizedSet(new HashSet<>());
     public volatile int lastSuperpeerPong = 0;
     private volatile boolean superpeerPongReceived;
 
@@ -38,6 +38,28 @@ public class Node
         public String address;
         public int port;
         public String username;
+
+        public RemoteNode(){}
+
+        public RemoteNode(String address, int port, String username){
+            this.address = address;
+            this.port = port;
+            this.username = username;
+        }
+
+        public String getAddress(){
+            return address;
+        }
+        public int getPort(){
+            return port;
+        }
+        public String getUsername(){
+            return username;
+        }
+        @Override
+        public String toString(){
+            return username + " at " + address+":"+port;
+        }
     }
 
     public class Message implements Serializable
@@ -267,10 +289,13 @@ public class Node
                 }catch (InterruptedException ex) {
                     System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 }
-                if (superpeerPongReceived == true){lastSuperpeerPong=0;}
+                if (superpeerPongReceived == true){
+                    lastSuperpeerPong=0;
+                    send(new Message(currentSuperpeer.getAddress(),currentSuperpeer.getPort(), "sendsuperpeers "+address+" "+port));
+                }
                 else {
                     lastSuperpeerPong++;
-                    System.out.printf("No superpeer response. Pings since last response: %d",lastSuperpeerPong);
+                    System.out.printf("No superpeer response. Pings since last response: %d\n",lastSuperpeerPong);
                 }
             }else{
                 try{
@@ -278,6 +303,10 @@ public class Node
                 } catch (InterruptedException ex) {
                     System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 }
+            }
+            if (lastSuperpeerPong > 5){
+                boolean success = reconnectSuperpeer();
+                if (!success){break;}
             }
         }
     }
@@ -412,6 +441,13 @@ public class Node
                     System.out.println("Invalid id. Check the list of messages using \"viewchathistory num_messages\"");
                 }
             }
+        }else if (cmd[0].equalsIgnoreCase("listknownsuperpeers")){
+            if (knownSuperpeers.isEmpty()){
+                System.out.println("No known superpeers");
+            }
+            for (RemoteNode sp:knownSuperpeers){
+                System.out.println("Superpeer: " + sp.username + " at " + sp.address + ":" + sp.port);
+            }
         }
         else
         {
@@ -517,6 +553,7 @@ public class Node
             this.superpeer.address = remoteip;
             this.superpeer.port = Integer.parseInt(parts[1]);
             this.superpeer.username = parts[2];
+            addKnownSuperpeer(remoteip, this.superpeer.port, this.superpeer.username);
             send(new Message(remoteip, Integer.parseInt(parts[1]), "ping "+port, parts[2]));
         }else if (parts[0].equalsIgnoreCase("remove")){
             // A removal notification is informational for ordinary nodes.
@@ -537,7 +574,26 @@ public class Node
                 updateLogicalTime(lTime);
             }
             System.out.println("Received chat history from superpeer");
+        }else if (parts[0].equalsIgnoreCase("sendsuperpeersresponse")){
+            String superpeerlist = message.substring("sendsuperpeersresponse ".length());
+            if (superpeerlist.isBlank()) return;
+            String[] superpeers = superpeerlist.split("\n");
+            for (String sp:superpeers){
+                String[] cmd = sp.split("\\|",3);
+                if (cmd.length != 3){return;}
+                addKnownSuperpeer(cmd[0], Integer.parseInt(cmd[1]), cmd[2]);
+            }
         }
+    }
+
+    public void addKnownSuperpeer(String ip, int superpeerPort, String superpeerUsername)
+    {
+        for (RemoteNode knownSuperpeer : knownSuperpeers){
+            if (knownSuperpeer.port == superpeerPort
+                    && knownSuperpeer.address.equalsIgnoreCase(ip)) return;
+        }
+        knownSuperpeers.add(new RemoteNode(ip, superpeerPort, superpeerUsername));
+        System.out.println("Added superpeer " + superpeerUsername + " at " + ip + ":" + superpeerPort);
     }
 
     protected String networkMessageID;
@@ -629,5 +685,34 @@ public class Node
     public synchronized void updateLogicalTime(long netTime)
     {
         logicalTime = Math.max(logicalTime, netTime) + 1;
+    }
+    public boolean reconnectSuperpeer(){
+        RemoteNode oldSuperpeer = this.superpeer;
+        this.superpeer = null;
+        for(RemoteNode sp:knownSuperpeers){
+            try{
+                if (sp.address.equalsIgnoreCase(oldSuperpeer.address)
+            && sp.port==oldSuperpeer.port) {continue;}
+            System.out.printf("Attempting to connect to %s at %s:%d\n",
+                    sp.getUsername(), sp.getAddress(), sp.getPort());
+            send(new Message(sp.address,sp.port,"register "+port+" "+username));
+            try{
+                Thread.sleep(3000);
+            } catch (InterruptedException ex) {
+                System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+                return false;
+            }
+            if (this.superpeer!=null){
+                System.out.println("Connected to new superpeer");
+                lastSuperpeerPong = 0;
+                return true;
+            }
+            }catch (NullPointerException npe){
+                System.out.println("No more superpeers to connect to. Please join a new superpeer manually");
+                return false;
+            }
+        }
+        System.out.println("Couldn't connect to a new superpeer");
+        return false;
     }
 }
