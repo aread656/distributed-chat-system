@@ -29,6 +29,8 @@ public class Node
     public final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
     public long logicalTime;
     public List<RemoteNode> knownSuperpeers = new ArrayList<>();
+    public volatile int lastSuperpeerPong = 0;
+    private volatile boolean superpeerPongReceived;
 
     // Inner Classes
     public class RemoteNode implements Serializable
@@ -77,7 +79,7 @@ public class Node
             this.sender.username = senderUsername;
 
             this.recipient = new RemoteNode();
-            this.recipient.address = normaliseDestinationAddress(remoteip);
+            this.recipient.address = getAbsoluteAddress(remoteip);
             this.recipient.port = remoteport;
 
             this.data = data;
@@ -205,7 +207,7 @@ public class Node
         this.username = username;
     }
 
-    private String normaliseDestinationAddress(String dst)
+    private String getAbsoluteAddress(String dst)
     {
         if (dst == null) return null;
         try {
@@ -214,8 +216,8 @@ public class Node
             if (resolved.isLoopbackAddress() && !local.isLoopbackAddress()) {
                 return local.getHostAddress();
             }
-        } catch (UnknownHostException ignored) {
-            // Leave unresolved hostnames unchanged; send() will report resolution errors.
+        } catch (UnknownHostException uhe) {
+            uhe.printStackTrace();
         }
         return dst;
     }
@@ -248,6 +250,36 @@ public class Node
 
         nlistener = new NetworkListener(this);
         nlistener.start();
+
+        Thread heartbeat = new Thread(this::heartbeat, "superpeer-heartbeat-" + port);
+        heartbeat.start();
+    }
+
+    public void heartbeat(){
+        System.out.println("Heartbeat thread running...");
+        while (true){
+            RemoteNode currentSuperpeer = superpeer;
+            if (currentSuperpeer != null && !(currentSuperpeer.port == port && currentSuperpeer.address.equalsIgnoreCase(address))){
+                superpeerPongReceived = false;
+                send(new Message(currentSuperpeer.address,currentSuperpeer.port,"ping "+port));
+                try{
+                    Thread.sleep(3000);
+                }catch (InterruptedException ex) {
+                    System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+                }
+                if (superpeerPongReceived == true){lastSuperpeerPong=0;}
+                else {
+                    lastSuperpeerPong++;
+                    System.out.printf("No superpeer response. Pings since last response: %d",lastSuperpeerPong);
+                }
+            }else{
+                try{
+                    Thread.sleep(3000);
+                } catch (InterruptedException ex) {
+                    System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+                }
+            }
+        }
     }
 
     public void keyboard(String line)
@@ -400,7 +432,7 @@ public class Node
             {
                 String[] metadata = line.substring(1, idEnd).split("\\|", 3);
                 messageID = metadata[0];
-                long receivedLogicalTime = 0;
+                long receivedLogicalTime;
                 if (metadata.length == 3) {
                     try {
                         networkMessageTime = Instant.ofEpochMilli(
@@ -450,6 +482,10 @@ public class Node
             send(new Message(remoteip, remoteport, "pong "+port));
             addRemoteNode(remoteip, remoteport);
         }
+        if (parts[0].equalsIgnoreCase("heartbeat")){
+            int remoteport = Integer.parseInt(parts[1]);
+            sendToSuperpeer(new Message(remoteip,remoteport,"ping "+port));
+        }
         else if (parts[0].equalsIgnoreCase("fetch"))
         {
             for(RemoteNode rn: remotenodes)
@@ -465,7 +501,14 @@ public class Node
         }
         else if (parts[0].equalsIgnoreCase("pong"))
         {
-            addRemoteNode(remoteip, Integer.parseInt(parts[1]));
+            int remoteport = Integer.parseInt(parts[1]);
+            if (superpeer != null && superpeer.port == remoteport
+                    && superpeer.address.equalsIgnoreCase(remoteip))
+            {
+                superpeerPongReceived = true;
+                lastSuperpeerPong = 0;
+            }
+            addRemoteNode(remoteip, remoteport);
         }else if (parts[0].equalsIgnoreCase("countnodes")){
             System.out.println("Superpeer has "+parts[1]+" registered nodes");
         }else if (parts[0].equalsIgnoreCase("registerresponse")){
