@@ -106,6 +106,8 @@ public class Node
             this.logicalTime = logicalTime;
             if (this.data.startsWith("receive")){
                 this.type = MessageEnum.CHAT;
+            }else if(this.data.startsWith("register ") || this.data.startsWith("add ") || this.data.startsWith("remove ")){
+                this.type = MessageEnum.ADMIN;
             }else{
                 this.type = MessageEnum.SYSTEM;
             }
@@ -269,7 +271,7 @@ public class Node
                 superpeerPongReceived = false;
                 send(new Message(currentSuperpeer.address,currentSuperpeer.port,"ping "+port));
                 try{
-                    Thread.sleep(3000);
+                    Thread.sleep(1000);
                 }catch (InterruptedException ex) {
                     System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 }
@@ -553,7 +555,7 @@ public class Node
         Message received = new Message(address, port, message, remoteUsername, messageID,
                 networkMessageTime, networkMessageLogicalTime);
         received.sender.address = remoteip;
-        received.sender.port = -1; // The UDP source port is not included in this method's arguments.
+        received.sender.port = -1; 
         messageList.add(received);
         System.out.println("N> "+remoteUsername+": "+message+" from "+remoteip);
         networkMessageID = messageID;
