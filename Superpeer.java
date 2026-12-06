@@ -37,7 +37,7 @@ public class Superpeer extends Node
         System.out.println("Registered node " + username + " on " + ip + ":" + port);
     }
 
-    private void notifyChildrenOfRemoval(String ip, int nodePort) {
+    private void notifyRemoval(String ip, int nodePort) {
         for (RemoteNode node : new ArrayList<>(nodes)) {
             send(new Message(node.address, node.port, "remove " + ip + " " + nodePort));
         }
@@ -57,7 +57,7 @@ public class Superpeer extends Node
                 childPongReceived = false;
                 awaitingPongFrom = key;
                 send(new Message(n.address, n.port, "ping " + port));
-                try { Thread.sleep(3000); }
+                try { Thread.sleep(1000); }
                 catch (InterruptedException ie) { Thread.currentThread().interrupt(); return; }
                 awaitingPongFrom = null;
 
@@ -74,7 +74,7 @@ public class Superpeer extends Node
                 remotenodes.removeIf(rn -> rn.address.equalsIgnoreCase(n.address) && rn.port == n.port);
                 missedPongs.remove(key);
                 System.out.println("Removed unresponsive node " + n.username + " at " + n.address + ":" + n.port);
-                notifyChildrenOfRemoval(n.address, n.port);
+                notifyRemoval(n.address, n.port);
                 for (RemoteNode sp : knownSuperpeers){
                     send(new Message(sp.address, sp.port, "remove " + n.address + " " + n.port));
                 }
@@ -234,7 +234,7 @@ public class Superpeer extends Node
                     it.remove();
                 }
             }
-            notifyChildrenOfRemoval(r_ip, r_port);
+            notifyRemoval(r_ip, r_port);
             for (RemoteNode sp:knownSuperpeers){
                 Message msg = new Message(sp.address, sp.port, "remove " + r_ip + " " + r_port,
                         sp.username, networkMessageID, networkMessageTime, networkMessageLogicalTime);
@@ -282,6 +282,8 @@ public class Superpeer extends Node
             String r_ip = getAbsoluteAddress(cmd[1]);
             int r_port = parsePort(cmd[2]);
             sendKnownNodes(r_ip, r_port);
+        }else if (cmd[0].equalsIgnoreCase("broadcastall")){
+            
         }
     }
     @Override
