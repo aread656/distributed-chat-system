@@ -12,6 +12,7 @@ import java.util.NoSuchElementException;
 import java.util.Scanner;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 @SuppressWarnings({"CallToPrintStackTrace", "UseSpecificCatch"})
 public class Node
@@ -21,7 +22,7 @@ public class Node
     public int port = 5000;
     public String address;
     public String username;
-    public RemoteNode superpeer;
+    public volatile RemoteNode superpeer;
     public KeyboardListener klistener;
     public NetworkListener nlistener;
     public List<RemoteNode> remotenodes = new ArrayList<>();
@@ -31,10 +32,10 @@ public class Node
     public Set<RemoteNode> knownSuperpeers = Collections.synchronizedSet(new HashSet<>());
     public volatile int lastSuperpeerPong = 0;
     private volatile boolean superpeerPongReceived;
+    private volatile int percentagePacketsLost = 0;
 
     // Inner Classes
-    public class RemoteNode implements Serializable
-    {
+    public class RemoteNode implements Serializable{
         public String address;
         public int port;
         public String username;
@@ -62,40 +63,36 @@ public class Node
         }
     }
 
-    public class Message implements Serializable
-    {
+    public class Message implements Serializable{
         private final String id;
         private final Instant time;
         private final RemoteNode sender;
         private final RemoteNode recipient;
         private final String data;
         private final long logicalTime;
+        private MessageEnum type;
 
-        public Message(String remoteip, int remoteport, String data)
-        {
+        public Message(String remoteip, int remoteport, String data){
             this(remoteip, remoteport, data, username, null, null, nextLogicalTime());
         }
 
-        public Message(String remoteip, int remoteport, String data, String senderUsername)
-        {
+        public Message(String remoteip, int remoteport, String data, String senderUsername){
             this(remoteip, remoteport, data, senderUsername, null, null, nextLogicalTime());
         }
 
         public Message(String remoteip, int remoteport, String data,
-                    String senderUsername, String messageID)
-        {
+                    String senderUsername, String messageID){
             this(remoteip, remoteport, data, senderUsername, messageID, null, nextLogicalTime());
         }
 
         public Message(String remoteip, int remoteport, String data, String senderUsername,
-                    String messageID, Instant messageTime, long logicalTime)
-        {
+                    String messageID, Instant messageTime, long logicalTime){
             this.id = messageID == null || messageID.isBlank()
                     ? UUID.randomUUID().toString() : messageID;
 
             this.time = messageTime == null ? Instant.now() : messageTime;
 
-            this.sender = new RemoteNode();
+            this.sender = new RemoteNode(); 
             this.sender.address = address;
             this.sender.port = port;
             this.sender.username = senderUsername;
@@ -107,44 +104,27 @@ public class Node
             this.data = data;
 
             this.logicalTime = logicalTime;
+            if (this.data.startsWith("receive")){
+                this.type = MessageEnum.CHAT;
+            }else{
+                this.type = MessageEnum.SYSTEM;
+            }
         }
 
-        public String getId()
-        {
-            return id;
-        }
-        public Instant getTime()
-        {
-            return time;
-        }
-        public RemoteNode getRecipient()
-        {
-            return recipient;
-        }
-        public RemoteNode getSender()
-        {
-            return sender;
-        }
-        public String getData()
-        {
-            return data;
-        }
-        public long getLogicalTime()
-        {
-            return logicalTime;
-        }
+        public String getId() {return id;}
+        public Instant getTime(){return time;}
+        public RemoteNode getRecipient() {return recipient;}
+        public RemoteNode getSender() {return sender;}
+        public String getData() {return data;}
+        public long getLogicalTime() {return logicalTime;}
         @Override
-        public String toString()
-        {
-            return "[" + time + "] " + sender.username + ": " + data + " (id=" + id + ")";
-        }
+        public String toString() {return "[" + time + "] " + sender.username + ": " + data + " (id=" + id + ")";}
     }
 
     public class KeyboardListener extends Thread
     {
         private Node node = null;
-        public KeyboardListener(Node n)
-        {
+        public KeyboardListener(Node n){
             node = n;
         }
         @Override
@@ -156,7 +136,11 @@ public class Node
                 while(true)
                 {
                     String line = sc.nextLine();
-                    node.keyboard(line);
+                    try {
+                        node.keyboard(line);
+                    } catch (RuntimeException invalidCommand) {
+                        System.out.println("Invalid command arguments. Check the command usage.");
+                    }
                 }
             }catch (NoSuchElementException nsee){
                 System.out.println("Node has been closed");
@@ -175,8 +159,7 @@ public class Node
         }
     }
 
-    public class NetworkListener extends Thread
-    {
+    public class NetworkListener extends Thread{
         private Node node = null;
         public NetworkListener(Node n)
         {
@@ -222,15 +205,13 @@ public class Node
         }
     }
 
-    public Node(String ip, int port, String username)
-    {
+    public Node(String ip, int port, String username){
         this.address = ip;
         this.port = port;
         this.username = username;
     }
 
-    private String getAbsoluteAddress(String dst)
-    {
+    public String getAbsoluteAddress(String dst){
         if (dst == null) return null;
         try {
             InetAddress resolved = InetAddress.getByName(dst);
@@ -239,14 +220,13 @@ public class Node
                 return local.getHostAddress();
             }
         } catch (UnknownHostException uhe) {
-            uhe.printStackTrace();
+            return null;
         }
         return dst;
     }
 
     // Main method
-    public static void main(String[] args)
-    {
+    public static void main(String[] args){
         try{
             String ip = InetAddress.getLocalHost().getHostAddress();
             if (args.length != 2){
@@ -264,15 +244,19 @@ public class Node
         }
     }
 
-    public void start()
-    {
-        System.out.println("Node starting on port "+port);
-        klistener = new KeyboardListener(this);
-        klistener.start();
+    public void start(){
+        start(true);
+    }
 
+    /** Starts the UDP node, optionally leaving user input to a GUI. */
+    public void start(boolean startKeyboardListener){
+        System.out.println("Node starting on port "+port);
+        if (startKeyboardListener){
+            klistener = new KeyboardListener(this);
+            klistener.start();
+        }
         nlistener = new NetworkListener(this);
         nlistener.start();
-
         Thread heartbeat = new Thread(this::heartbeat, "superpeer-heartbeat-" + port);
         heartbeat.start();
     }
@@ -292,6 +276,7 @@ public class Node
                 if (superpeerPongReceived == true){
                     lastSuperpeerPong=0;
                     send(new Message(currentSuperpeer.getAddress(),currentSuperpeer.getPort(), "sendsuperpeers "+address+" "+port));
+                    send(new Message(currentSuperpeer.getAddress(),currentSuperpeer.getPort(), "getnodes "+address+" "+port));
                 }
                 else {
                     lastSuperpeerPong++;
@@ -299,7 +284,7 @@ public class Node
                 }
             }else{
                 try{
-                    Thread.sleep(3000);
+                    Thread.sleep(10000);
                 } catch (InterruptedException ex) {
                     System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 }
@@ -311,10 +296,31 @@ public class Node
         }
     }
 
+    public Integer parsePort(String value)
+    {
+        try{
+            int parsed = Integer.parseInt(value);
+            return parsed >= 1 && parsed <= 65535 ? parsed : null;
+        }catch (NumberFormatException invalidPort){
+            return null;
+        }
+    }
+
+    private Integer parseMessageCount(String value)
+    {
+        try{
+            int parsed = Integer.parseInt(value);
+            return parsed >= 0 ? parsed : null;
+        }catch (NumberFormatException invalidCount){
+            return null;
+        }
+    }
+
     public void keyboard(String line)
     {
+        if (line == null || line.isBlank()) return;
         System.out.println("K> "+line);
-        String[] cmd = line.split(" ");
+        String[] cmd = line.trim().split("\\s+");
         if (cmd[0].equalsIgnoreCase("hello"))
         {
             System.out.println("Hello back to you good sir!");
@@ -324,8 +330,12 @@ public class Node
             if (cmd.length < 4) System.out.println("Usage: send remoteip remoteport message");
             else
             {
-                String remoteip = cmd[1];
-                int remoteport = Integer.parseInt(cmd[2]);
+                String remoteip = getAbsoluteAddress(cmd[1]);
+                Integer remoteport = parsePort(cmd[2]);
+                if (remoteport == null){
+                    System.out.println("Invalid port. Use a number from 1 to 65535.");
+                    return;
+                }
                 String data = msgArgsToString(cmd, 3);
                 Message msg = new Message(remoteip,remoteport,data);
                 messageList.add(msg);
@@ -337,8 +347,12 @@ public class Node
             if (cmd.length != 3) System.out.println("Usage: ping remoteip remoteport");
             else
             {
-                String remoteip = cmd[1];
-                int remoteport = Integer.parseInt(cmd[2]);
+                String remoteip = getAbsoluteAddress(cmd[1]);
+                Integer remoteport = parsePort(cmd[2]);
+                if (remoteport == null){
+                    System.out.println("Invalid port. Use a number from 1 to 65535.");
+                    return;
+                }
                 String data = "ping "+port;
                 send(new Message(remoteip, remoteport, data));
 
@@ -351,8 +365,12 @@ public class Node
             if (cmd.length != 3) System.out.println("Usage: fetch remoteip remoteport");
             else
             {
-                String remoteip = cmd[1];
-                int remoteport = Integer.parseInt(cmd[2]);
+                String remoteip = getAbsoluteAddress(cmd[1]);
+                Integer remoteport = parsePort(cmd[2]);
+                if (remoteport == null){
+                    System.out.println("Invalid port. Use a number from 1 to 65535.");
+                    return;
+                }
                 String data = "fetch "+port;
                 send(new Message(remoteip, remoteport, data));
             }
@@ -362,7 +380,12 @@ public class Node
             if (cmd.length != 3) System.out.println("Usage: add remoteip remoteport");
             else
             {
-                addRemoteNode(cmd[1], Integer.parseInt(cmd[2]));
+                Integer remoteport = parsePort(cmd[2]);
+                if (remoteport == null){
+                    System.out.println("Invalid port. Use a number from 1 to 65535.");
+                    return;
+                }
+                addRemoteNode(cmd[1], remoteport);
             }
         }
         else if (cmd[0].equalsIgnoreCase("list"))
@@ -403,8 +426,12 @@ public class Node
             }
             if (cmd.length != 3){System.out.println("Usage: join superip superport");}
             else{
-                String r_ip = cmd[1];
-                int r_port = Integer.parseInt(cmd[2]);
+                String r_ip = getAbsoluteAddress(cmd[1]);
+                Integer r_port = parsePort(cmd[2]);
+                if (r_port == null){
+                    System.out.println("Invalid port. Use a number from 1 to 65535.");
+                    return;
+                }
                 send(new Message(r_ip, r_port, "register "+port+" "+username));
 
             }
@@ -416,19 +443,32 @@ public class Node
         }else if (cmd[0].equalsIgnoreCase("countnodes")){
             if (cmd.length!=3){System.out.println("Usage: countnodes superip superport");}
             else{
-                String remoteip = cmd[1];
-                int remoteport = Integer.parseInt(cmd[2]);
+                String remoteip = getAbsoluteAddress(cmd[1]);
+                Integer remoteport = parsePort(cmd[2]);
+                if (remoteport == null){
+                    System.out.println("Invalid port. Use a number from 1 to 65535.");
+                    return;
+                }
                 send(new Message(remoteip, remoteport, "countnodes "+port));
             }
         }else if (cmd[0].equalsIgnoreCase("viewchathistory")){
             if (cmd.length != 2){System.out.println("Usage: viewchathistory num_messages");}
             else{
-                int numMessages = Integer.parseInt(cmd[1]);
-                //bind maximum to list size
-                numMessages = numMessages > messageList.size() ? messageList.size() : numMessages;
-                for (int i = numMessages-1; i<=0; i--){
-                    Message msg = messageList.get(i);
-                    System.out.println(msg.getTime()+"|"+msg.getSender().username+": "+msg.getData());
+                Integer numMessages = parseMessageCount(cmd[1]);
+                if (numMessages == null){
+                    System.out.println("Invalid message count. Use zero or a positive number.");
+                    return;
+                }
+                List<Message> history;
+                synchronized (messageList){
+                    history = new ArrayList<>(messageList);
+                }
+                int firstMessage = Math.max(0, history.size() - numMessages);
+                for (int i = history.size() - 1; i >= firstMessage; i--){
+                    Message msg = history.get(i);
+                    if (msg.type == MessageEnum.CHAT){
+                        System.out.println(msg.getTime()+"|"+msg.getSender().username+": "+msg.getData());
+                    }
                 }
             }
         }else if (cmd[0].equalsIgnoreCase("get")){
@@ -447,6 +487,12 @@ public class Node
             }
             for (RemoteNode sp:knownSuperpeers){
                 System.out.println("Superpeer: " + sp.username + " at " + sp.address + ":" + sp.port);
+            }
+        }else if (cmd[0].equalsIgnoreCase("simulateloss")){
+            if (cmd.length != 2){System.out.println("Usage: simulateloss loss_percentage");}
+            else{
+                percentagePacketsLost = Integer.parseInt(cmd[1]);
+                System.out.println("Packet loss percentage = "+percentagePacketsLost);
             }
         }
         else
@@ -556,7 +602,16 @@ public class Node
             addKnownSuperpeer(remoteip, this.superpeer.port, this.superpeer.username);
             send(new Message(remoteip, Integer.parseInt(parts[1]), "ping "+port, parts[2]));
         }else if (parts[0].equalsIgnoreCase("remove")){
-            // A removal notification is informational for ordinary nodes.
+            if (parts.length != 3) return;
+            String removedIp = getAbsoluteAddress(parts[1]);
+            Integer removedPort = parsePort(parts[2]);
+            if (removedPort == null) return;
+            for (java.util.Iterator<RemoteNode> it = remotenodes.iterator(); it.hasNext();){
+                RemoteNode rn = it.next();
+                if (rn.address.equalsIgnoreCase(removedIp) && rn.port == removedPort){
+                    it.remove();
+                }
+            }
         }else if (parts[0].equalsIgnoreCase("nodehistoryresponse")){
             String history = message.substring("nodehistoryresponse ".length());
             String[] messages = history.split("\n");
@@ -583,9 +638,17 @@ public class Node
                 if (cmd.length != 3){return;}
                 addKnownSuperpeer(cmd[0], Integer.parseInt(cmd[1]), cmd[2]);
             }
+        }else if (parts[0].equalsIgnoreCase("getnodesresponse")){
+            String nodeslist = message.substring("getnodesresponse ".length());
+            if (nodeslist.isBlank()) {return;}
+            String[] nodes = nodeslist.split("\n");
+            for (String n:nodes){
+                String[] cmd = n.split("\\|",3);
+                if (cmd.length != 3){return;}
+                addRemoteNode(cmd[0], Integer.parseInt(cmd[1]),cmd[2]);
+            }
         }
     }
-
     public void addKnownSuperpeer(String ip, int superpeerPort, String superpeerUsername)
     {
         for (RemoteNode knownSuperpeer : knownSuperpeers){
@@ -615,20 +678,42 @@ public class Node
     // Serializes the message's stored sender and ID in the existing text protocol.
     public void send(Message msg)
     {
+        if (msg == null || msg.id == null || msg.id.isBlank() || msg.id.length() > 128
+                || msg.id.contains("|") || msg.id.matches(".*\\s+.*")
+                || msg.time == null || msg.logicalTime < 0
+                || msg.sender == null || msg.sender.username == null
+                || msg.sender.username.isBlank() || msg.sender.username.matches(".*\\s+.*")
+                || msg.recipient == null || msg.recipient.address == null
+                || !msg.recipient.address.matches("[A-Za-z0-9._:%-]+")
+                || msg.recipient.port < 1 || msg.recipient.port > 65535
+                || msg.data == null || msg.data.isBlank())
+        {
+            System.out.println("Rejecting invalid outgoing message");
+            return;
+        }
+
         try
         {
             byte[] bytes = ("(" + msg.id + "|" + msg.time.toEpochMilli() + "|" + msg.logicalTime
                     + ") " + msg.sender.username + ": " + msg.data).getBytes();
+            if (bytes.length > 65507)
+            {
+                System.out.println("Rejecting oversized outgoing message");
+                return;
+            }
             InetAddress inet = InetAddress.getByName(msg.recipient.address);
             try (DatagramSocket ds = new DatagramSocket()) {
                 DatagramPacket packet = new DatagramPacket(bytes, bytes.length, inet, msg.recipient.port);
+                if (ThreadLocalRandom.current().nextInt(100) < percentagePacketsLost){
+                    return;
+                }
                 ds.send(packet);
                 messageList.add(msg);
             }
         }
         catch(Exception e)
         {
-            e.printStackTrace();
+            System.out.println("Could not send message: " + e.getMessage());
         }
     }
 
@@ -637,7 +722,10 @@ public class Node
     //if Lamport timestamps are equal, UUIDs are tiebreakers
     public List<Message> getMessageList()
     {
-        List<Message> sorted = new ArrayList<>(messageList);
+        List<Message> sorted;
+        synchronized (messageList){
+            sorted = new ArrayList<>(messageList);
+        }
         sorted.sort(
             (m1, m2) -> {
                 int result = Long.compare(m1.getLogicalTime(), m2.getLogicalTime());
@@ -649,6 +737,12 @@ public class Node
             });
         return sorted;
     }
+
+    public List<RemoteNode> getRemoteNodes()
+    {
+        return new ArrayList<>(remotenodes);
+    }
+
     public void addRemoteNode(String ip, int p)
     {
         for(RemoteNode rn: remotenodes)
@@ -660,7 +754,21 @@ public class Node
         n.address = ip;
         n.port = p;
         remotenodes.add(n);
+        send(new Message(ip, p, "ping "+port));
+    }
 
+    public void addRemoteNode(String ip, int p, String username)
+    {
+        for(RemoteNode rn: remotenodes)
+        {
+            if (rn.address.equalsIgnoreCase(ip) && rn.port == p)
+                return;
+        }
+        RemoteNode n = new RemoteNode();
+        n.address = ip;
+        n.port = p;
+        n.username = username;
+        remotenodes.add(n);
         send(new Message(ip, p, "ping "+port));
     }
     public String msgArgsToString(String[] cmd, int index)
