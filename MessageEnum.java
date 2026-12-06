@@ -1,3 +1,3 @@
 public enum MessageEnum{
-    CHAT,SYSTEM
+    CHAT,ADMIN,SYSTEM
 }
