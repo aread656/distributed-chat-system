@@ -447,17 +447,6 @@ public class Node
             if (this instanceof Superpeer superpeer1) {
                 superpeer1.listNodes();
             }
-        }else if (cmd[0].equalsIgnoreCase("countnodes")){
-            if (cmd.length!=3){System.out.println("Usage: countnodes superip superport");}
-            else{
-                String remoteip = getAbsoluteAddress(cmd[1]);
-                Integer remoteport = parsePort(cmd[2]);
-                if (remoteport == null){
-                    System.out.println("Invalid port. Use a number from 1 to 65535.");
-                    return;
-                }
-                send(new Message(remoteip, remoteport, "countnodes "+port));
-            }
         }else if (cmd[0].equalsIgnoreCase("viewchathistory")){
             if (cmd.length != 2){System.out.println("Usage: viewchathistory num_messages");}
             else{
@@ -534,7 +523,6 @@ public class Node
         System.out.println("  sendall <message>                        Broadcast a message to all nodes");
         System.out.println("  join <superip> <superport>               Join a superpeer");
         System.out.println("  listnodes                                 List registered nodes (superpeer only)");
-        System.out.println("  countnodes <superip> <superport>         Request a superpeer's node count");
         System.out.println("  viewchathistory <num_messages>           Show recent chat messages");
         System.out.println("  get <message_id>                         Show a message by ID");
         System.out.println("  listknownsuperpeers                      List known superpeers");
@@ -644,8 +632,6 @@ public class Node
                 lastSuperpeerPong = 0;
             }
             addRemoteNode(remoteip, remoteport);
-        }else if (parts[0].equalsIgnoreCase("countnodes")){
-            System.out.println("Superpeer has "+parts[1]+" registered nodes");
         }else if (parts[0].equalsIgnoreCase("registerresponse")){
             if (parts.length != 3){return;}
             this.superpeer = new RemoteNode();
