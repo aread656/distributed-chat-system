@@ -13,6 +13,7 @@ public class Superpeer extends Node
     private final Map<String,Integer> missedPongs = new ConcurrentHashMap<>();
     private volatile String awaitingPongFrom;
     private volatile boolean childPongReceived;
+    private volatile boolean superpeerPongReceived;
 
     public Superpeer(String ip, int port, String username)
     {
@@ -44,10 +45,12 @@ public class Superpeer extends Node
     }
 
     @Override
+    //AI assisted
     public void heartbeat(){
         System.out.println("Heartbeat thread running...");
         while (true){
             if (nodes.isEmpty()){
+                send(new Message(address,port,"synchistories"));
                 try { Thread.sleep(10000); }
                 catch (InterruptedException ie) { Thread.currentThread().interrupt(); return; }
                 continue;
@@ -57,7 +60,7 @@ public class Superpeer extends Node
                 childPongReceived = false;
                 awaitingPongFrom = key;
                 send(new Message(n.address, n.port, "ping " + port));
-                try { Thread.sleep(1000); }
+                try { Thread.sleep(5000); }
                 catch (InterruptedException ie) { Thread.currentThread().interrupt(); return; }
                 awaitingPongFrom = null;
 
@@ -68,20 +71,47 @@ public class Superpeer extends Node
 
                 int missed = missedPongs.merge(key, 1, Integer::sum);
                 System.out.printf("No response from child %s. Missed heartbeats: %d%n", n.username, missed);
-                if (missed <= 5) continue;
-
-                nodes.remove(n);
-                remotenodes.removeIf(rn -> rn.address.equalsIgnoreCase(n.address) && rn.port == n.port);
-                missedPongs.remove(key);
-                System.out.println("Removed unresponsive node " + n.username + " at " + n.address + ":" + n.port);
-                notifyRemoval(n.address, n.port);
-                for (RemoteNode sp : knownSuperpeers){
-                    send(new Message(sp.address, sp.port, "remove " + n.address + " " + n.port));
-                }
-                for(RemoteNode rn:nodes){
-                    send(new Message(rn.address,rn.port,"removenode "+n.address+" "+n.port));
+                if (missed >=5){
+                    nodes.remove(n);
+                    remotenodes.removeIf(rn -> rn.address.equalsIgnoreCase(n.address) && rn.port == n.port);
+                    missedPongs.remove(key);
+                    System.out.println("Removed unresponsive node " + n.username + " at " + n.address + ":" + n.port);
+                    notifyRemoval(n.address, n.port);
+                    for (RemoteNode sp : knownSuperpeers){
+                        send(new Message(sp.address, sp.port, "remove " + n.address + " " + n.port));
+                    }
+                    for(RemoteNode rn:nodes){
+                        send(new Message(rn.address,rn.port,"removenode "+n.address+" "+n.port));
+                    }
                 }
             }
+            for (RemoteNode sp:knownSuperpeers){
+                String key = sp.address.toLowerCase()+":"+sp.port;
+                superpeerPongReceived = false;
+                awaitingPongFrom = key;
+                send(new Message(sp.address,sp.port,"ping "+port));
+                try{Thread.sleep(5000);}
+                catch(InterruptedException ie){Thread.currentThread().interrupt(); return;}
+                awaitingPongFrom = null;
+
+                if (superpeerPongReceived){
+                    missedPongs.remove(key);
+                }else{
+                    int missed = missedPongs.merge(key, 1, Integer::sum);
+                    System.out.printf("No response from child %s. Missed heartbeats: %d%n", sp.username, missed);
+                    if (missed >=5){
+                        knownSuperpeers.remove(sp);
+                        remotenodes.removeIf(rn -> rn.address.equalsIgnoreCase(sp.address) && rn.port == sp.port);
+                        missedPongs.remove(key);
+                        System.out.println("Removed unresponsive node " + sp.username + " at " + sp.address + ":" + sp.port);
+                        notifyRemoval(sp.address, sp.port);
+                        for(RemoteNode rn:nodes){
+                            send(new Message(rn.address,rn.port,"removesuperpeer "+sp.address+" "+sp.port));
+                        }
+                    }
+                }
+            }
+            send(new Message(address,port,"synchistories"));
         }
     }
 
@@ -265,6 +295,8 @@ public class Superpeer extends Node
                 String data = parts[3];
                 long lTime = Long.parseLong(parts[4]);
                 Message new_msg = new Message(address,port,data,sender,id,time,lTime);
+                new_msg.setType(data.startsWith("reaction|")
+                        ? MessageEnum.REACTION : MessageEnum.CHAT);
                 messageList.putIfAbsent(id,new_msg);
                 System.out.println(new_msg);
             }
@@ -283,7 +315,21 @@ public class Superpeer extends Node
             int r_port = parsePort(cmd[2]);
             sendKnownNodes(r_ip, r_port);
         }else if (cmd[0].equalsIgnoreCase("broadcastall")){
-            
+            if (cmd.length < 2) return;
+            String data = message.substring("broadcastall ".length());
+            Message original = new Message(address,port,data,originalSender,networkMessageID,networkMessageTime,networkMessageLogicalTime);
+            original.setType(data.startsWith("reaction|")
+                    ? MessageEnum.REACTION : MessageEnum.CHAT);
+            messageList.putIfAbsent(original.getId(), original);
+            String nodeData = data.startsWith("reaction|") ? data : "chat " + data;
+            for (java.util.Iterator<RemoteNode> it = nodes.iterator(); it.hasNext();){
+                RemoteNode n = it.next();
+                send(new Message(n.address,n.port,nodeData,originalSender,networkMessageID,networkMessageTime,networkMessageLogicalTime));
+            }
+            for (java.util.Iterator<RemoteNode> it = knownSuperpeers.iterator(); it.hasNext();){
+                RemoteNode n = it.next();
+                send(new Message(n.address,n.port,"broadcastall "+data,originalSender,networkMessageID,networkMessageTime,networkMessageLogicalTime));
+            }
         }
     }
     @Override

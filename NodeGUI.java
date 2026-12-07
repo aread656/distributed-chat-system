@@ -1,8 +1,8 @@
 import java.awt.BorderLayout;
 import java.awt.event.*;
 import java.net.InetAddress;
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.swing.*;
 
 public class NodeGUI extends Thread {
@@ -20,7 +20,7 @@ public class NodeGUI extends Thread {
 	private JTextField input = new JTextField();
 	private JTextArea output = new JTextArea();
 	private JButton button = new JButton("Send");
-	private Set<String> seenMessages = new HashSet<>();
+	private Set<String> seenMessages = ConcurrentHashMap.newKeySet();
 
 	public void setPort(int p) { port = p; }
 	public int getPort() { return port; }
@@ -92,24 +92,12 @@ public class NodeGUI extends Thread {
 			return;
 		}
 
-		boolean sent = false;
-		for (Node.RemoteNode remote : node.getRemoteNodes())
-		{
-			if (remote.port == nodePort && remote.address.equalsIgnoreCase(node.address))
-				continue;
-			if (remote.port == node.superpeer.port
-					&& remote.address.equalsIgnoreCase(node.superpeer.address))
-				continue;
-
-			Node.Message message = node.new Message(remote.address, remote.port, msg, username);
-			node.sendToSuperpeer(message);
-			sent = true;
-		}
-
-		if (sent)
-			Write(username + ": " + msg);
-		else
-			Write("No other nodes are connected yet.");
+		Node.Message message = node.new Message(node.superpeer.address,
+				node.superpeer.port, msg, username);
+		// Mark the local copy before the polling thread can print it twice.
+		seenMessages.add(message.getId());
+		node.broadcastChat(message);
+		Write(username + ": " + msg);
 	}
 
 	public void Write(String msg)
@@ -120,16 +108,14 @@ public class NodeGUI extends Thread {
 	private boolean IsChatMessage(String msg)
 	{
 		String[] commands = {"ping", "pong", "heartbeat", "fetch", "node", "countnodes",
-				"register", "registerresponse", "remove", "receive", "broadcast",
-				"nodehistoryresponse", "sendsuperpeers", "sendsuperpeersresponse",
-				"getnodes", "getnodesresponse", "gethistory", "gethistoryresponse",
-				"synchistories", "connectsuperpeer", "connectsuperpeerresponse"};
+				"register", "registerresponse", "remove", "removenode", "receive",
+				"broadcast", "broadcastall", "chat", "nodehistoryresponse",
+				"sendsuperpeers", "sendsuperpeersresponse", "getnodes", "getnodesresponse",
+				"gethistory", "gethistoryresponse", "synchistories", "connectsuperpeer",
+				"connectsuperpeerresponse"};
 		String[] words = msg.trim().split("\\s+");
-		if (words.length == 0) return false;
 		for (String command : commands)
-		{
 			if (words[0].equalsIgnoreCase(command)) return false;
-		}
 		return true;
 	}
 
@@ -143,7 +129,10 @@ public class NodeGUI extends Thread {
 			{
 				for (Node.Message message : node.getMessageList())
 				{
-					if (IsChatMessage(message.getData()) && seenMessages.add(message.getId()))
+					boolean chat = message.getType() == MessageEnum.CHAT
+							|| message.getType() == MessageEnum.REACTION
+							|| IsChatMessage(message.getData());
+					if (chat && seenMessages.add(message.getId()))
 						Write(message.getSender().username + ": " + message.getData());
 				}
 				Thread.sleep(500);

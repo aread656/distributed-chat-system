@@ -29,7 +29,7 @@ public class Node
     protected final List<Message> messageList = Collections.synchronizedList(new ArrayList<>());
     public final Set<String> seenMessageIDs = Collections.synchronizedSet(new HashSet<>());
     public long logicalTime;
-    public Set<RemoteNode> knownSuperpeers = Collections.synchronizedSet(new HashSet<>());
+    public final Set<RemoteNode> knownSuperpeers = Collections.synchronizedSet(new HashSet<>());
     public volatile int lastSuperpeerPong = 0;
     private volatile boolean superpeerPongReceived;
     private volatile int percentagePacketsLost = 0;
@@ -104,11 +104,12 @@ public class Node
             this.data = data;
 
             this.logicalTime = logicalTime;
-            if (this.data.startsWith("receive")){
-                this.type = MessageEnum.CHAT;
-            }else if(this.data.startsWith("register ") || this.data.startsWith("add ") || this.data.startsWith("remove ")){
+            if(this.data.startsWith("register ") || this.data.startsWith("add ") || this.data.startsWith("remove ")){
                 this.type = MessageEnum.ADMIN;
-            }else{
+            }else if(this.data.startsWith("reaction|")){
+                this.type = MessageEnum.REACTION;
+            }
+            else{
                 this.type = MessageEnum.SYSTEM;
             }
         }
@@ -119,6 +120,8 @@ public class Node
         public RemoteNode getSender() {return sender;}
         public String getData() {return data;}
         public long getLogicalTime() {return logicalTime;}
+        public MessageEnum getType() {return type;}
+        public void setType(MessageEnum type) {this.type = type;}
         @Override
         public String toString() {return "[" + time + "] " + sender.username + ": " + data + " (id=" + id + ")";}
     }
@@ -182,7 +185,6 @@ public class Node
                     socket.receive(packet); // blocking call
                     String remoteip = packet.getAddress().toString().substring(1);
                     int remoteport = packet.getPort();
-                    System.out.println("Network packet RX from " + remoteip + ":" + remoteport);
                     String data = new String(packet.getData(), packet.getOffset(), packet.getLength());
                     node.network(remoteip, data);
                 }
@@ -271,7 +273,7 @@ public class Node
                 superpeerPongReceived = false;
                 send(new Message(currentSuperpeer.address,currentSuperpeer.port,"ping "+port));
                 try{
-                    Thread.sleep(1000);
+                    Thread.sleep(5000);
                 }catch (InterruptedException ex) {
                     System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 }
@@ -418,9 +420,7 @@ public class Node
             }
             else{
                 String msg = msgArgsToString(cmd, 1);
-                for (RemoteNode n : remotenodes){
-                    send(new Message(n.address, n.port, msg));
-                }
+                send(new Message(superpeer.address,superpeer.port,"broadcastall "+msg));
             }
         }else if (cmd[0].equalsIgnoreCase("join")){
             if (this.superpeer != null){
@@ -461,16 +461,16 @@ public class Node
                     System.out.println("Invalid message count. Use zero or a positive number.");
                     return;
                 }
-                List<Message> history;
-                synchronized (messageList){
-                    history = new ArrayList<>(messageList);
+                List<Message> history = new ArrayList<>();
+                for (Message msg : getMessageList()){
+                    if (msg.getType() == MessageEnum.CHAT){
+                        history.add(msg);
+                    }
                 }
                 int firstMessage = Math.max(0, history.size() - numMessages);
                 for (int i = history.size() - 1; i >= firstMessage; i--){
                     Message msg = history.get(i);
-                    if (msg.type == MessageEnum.CHAT){
-                        System.out.println(msg.getTime()+"|"+msg.getSender().username+": "+msg.getData());
-                    }
+                    System.out.println(msg.getTime()+"|"+msg.getSender().username+": "+msg.getData());
                 }
             }
         }else if (cmd[0].equalsIgnoreCase("get")){
@@ -496,6 +496,17 @@ public class Node
                 percentagePacketsLost = Integer.parseInt(cmd[1]);
                 System.out.println("Packet loss percentage = "+percentagePacketsLost);
             }
+        }else if (cmd[0].equalsIgnoreCase("react")){
+            if (cmd.length != 3) System.out.println("Usage: react messageID reaction");
+            String messageID = cmd[1];
+            String reaction = cmd[2];
+            if (!reaction.equals("LIKE") && !reaction.equals("DISLIKE")){
+                System.out.println("Reaction must be LIKE or DISLIKE");
+                return;
+            }
+            String data = "reaction|"+messageID+"|"+username+"|"+reaction;
+            send(new Message(superpeer.address,superpeer.port,
+            "broadcastall "+data));
         }
         else
         {
@@ -546,6 +557,11 @@ public class Node
         }
         String remoteUsername = line.substring(0, separator);
         String message = line.substring(separator + 2);
+        boolean chatDelivery = message.equalsIgnoreCase("chat")
+                || message.regionMatches(true, 0, "chat ", 0, 5);
+        if (chatDelivery){
+            message = message.length() == 4 ? "" : message.substring(5);
+        }
         if (messageID != null && !seenMessageIDs.add(messageID))
         {
             System.out.println("Ignoring duplicate message "+messageID+" from "+remoteip);
@@ -554,11 +570,17 @@ public class Node
         networkMessageAccepted = true;
         Message received = new Message(address, port, message, remoteUsername, messageID,
                 networkMessageTime, networkMessageLogicalTime);
+        if (chatDelivery){
+            received.setType(MessageEnum.CHAT);
+        }
         received.sender.address = remoteip;
         received.sender.port = -1; 
         messageList.add(received);
         System.out.println("N> "+remoteUsername+": "+message+" from "+remoteip);
         networkMessageID = messageID;
+        if (chatDelivery){
+            return;
+        }
         String[] parts = message.split(" ");
         if (parts[0].equalsIgnoreCase("ping"))
         {
@@ -626,7 +648,10 @@ public class Node
                 String data = cmd[3];
                 long lTime = Long.parseLong(cmd[4]);
                 if (seenMessageIDs.add(id)){
-                    messageList.add(new Message(address,port,data,sender,id,time,lTime));
+                    Message historyMessage = new Message(address,port,data,sender,id,time,lTime);
+                    historyMessage.setType(data.startsWith("reaction|")
+                            ? MessageEnum.REACTION : MessageEnum.CHAT);
+                    messageList.add(historyMessage);
                 }
                 updateLogicalTime(lTime);
             }
@@ -648,6 +673,18 @@ public class Node
                 String[] cmd = n.split("\\|",3);
                 if (cmd.length != 3){return;}
                 addRemoteNode(cmd[0], Integer.parseInt(cmd[1]),cmd[2]);
+            }
+        }else if (parts[0].equalsIgnoreCase("removesuperpeer")){
+            if (parts.length != 3) return;
+            String r_ip = parts[1];
+            int r_port = parsePort(parts[2]);
+            synchronized (knownSuperpeers) {
+                for(java.util.Iterator<RemoteNode> it = knownSuperpeers.iterator(); it.hasNext();){
+                    RemoteNode sp = it.next();
+                    if (sp.address.equalsIgnoreCase(r_ip) && sp.port == r_port){
+                        it.remove();
+                    }
+                }
             }
         }
     }
@@ -675,6 +712,25 @@ public class Node
                 + message.recipient.port + " " + message.data;
         send(new Message(superpeer.address, superpeer.port, data, username,
                 message.id, message.time, message.logicalTime));
+    }
+
+    /** Broadcasts one GUI chat message through this node's superpeer network. */
+    public void broadcastChat(Message message)
+    {
+        if (superpeer == null){
+            System.out.println("Error: connect to a superpeer first");
+            return;
+        }
+        message.setType(MessageEnum.CHAT);
+        synchronized (messageList){
+            messageList.add(message);
+        }
+        // Remember the local ID so the superpeer's fanout echo is not added again.
+        seenMessageIDs.add(message.getId());
+        Message envelope = new Message(superpeer.address, superpeer.port,
+                "broadcastall " + message.getData(), username,
+                message.getId(), message.getTime(), message.getLogicalTime());
+        send(envelope);
     }
 
     // Serializes the message's stored sender and ID in the existing text protocol.
@@ -807,7 +863,7 @@ public class Node
                     sp.getUsername(), sp.getAddress(), sp.getPort());
             send(new Message(sp.address,sp.port,"register "+port+" "+username));
             try{
-                Thread.sleep(3000);
+                Thread.sleep(5000);
             } catch (InterruptedException ex) {
                 System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 return false;
