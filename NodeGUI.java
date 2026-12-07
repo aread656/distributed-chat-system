@@ -71,7 +71,7 @@ public class NodeGUI extends Thread {
 		{
 			String address = InetAddress.getLocalHost().getHostAddress();
 			node = new Node(address, nodePort, username);
-			node.start(false);
+			node.start(); // keep CLI commands available in the launching terminal
 			this.start(); // start listening thread
 		}
 		catch(Exception e)
@@ -105,20 +105,6 @@ public class NodeGUI extends Thread {
 		output.append(msg + "\n");
 	}
 
-	private boolean IsChatMessage(String msg)
-	{
-		String[] commands = {"ping", "pong", "heartbeat", "fetch", "node", "countnodes",
-				"register", "registerresponse", "remove", "removenode", "receive",
-				"broadcast", "broadcastall", "chat", "nodehistoryresponse",
-				"sendsuperpeers", "sendsuperpeersresponse", "getnodes", "getnodesresponse",
-				"gethistory", "gethistoryresponse", "synchistories", "connectsuperpeer",
-				"connectsuperpeerresponse"};
-		String[] words = msg.trim().split("\\s+");
-		for (String command : commands)
-			if (words[0].equalsIgnoreCase(command)) return false;
-		return true;
-	}
-
 	public void run()
 	{
 		try
@@ -130,10 +116,9 @@ public class NodeGUI extends Thread {
 				for (Node.Message message : node.getMessageList())
 				{
 					boolean chat = message.getType() == MessageEnum.CHAT
-							|| message.getType() == MessageEnum.REACTION
-							|| IsChatMessage(message.getData());
+							|| message.getType() == MessageEnum.REACTION;
 					if (chat && seenMessages.add(message.getId()))
-						Write(message.getSender().username + ": " + message.getData());
+						Write(message.getId()+"|"+node.formatMessage(message));
 				}
 				Thread.sleep(500);
 			}

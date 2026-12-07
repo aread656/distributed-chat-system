@@ -16,7 +16,7 @@ class Autonode extends Node{
         System.out.println("Robot message generator started");
         while(true){
             try{
-                Thread.sleep(5000);
+                Thread.sleep(20000);
                 if (superpeer==null){
                     System.out.println("Robot waiting for superpeer");
                     continue;

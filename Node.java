@@ -273,7 +273,7 @@ public class Node
                 superpeerPongReceived = false;
                 send(new Message(currentSuperpeer.address,currentSuperpeer.port,"ping "+port));
                 try{
-                    Thread.sleep(5000);
+                    Thread.sleep(15000);
                 }catch (InterruptedException ex) {
                     System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 }
@@ -288,7 +288,7 @@ public class Node
                 }
             }else{
                 try{
-                    Thread.sleep(10000);
+                    Thread.sleep(15000);
                 } catch (InterruptedException ex) {
                     System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 }
@@ -325,22 +325,27 @@ public class Node
         if (line == null || line.isBlank()) return;
         System.out.println("K> "+line);
         String[] cmd = line.trim().split("\\s+");
-        if (cmd[0].equalsIgnoreCase("hello"))
+        if (cmd[0].equalsIgnoreCase("help"))
+        {
+            printHelp();
+        }
+        else if (cmd[0].equalsIgnoreCase("hello"))
         {
             System.out.println("Hello back to you good sir!");
         }
         else if (cmd[0].equalsIgnoreCase("send"))
         {
-            if (cmd.length < 4) System.out.println("Usage: send remoteip remoteport message");
+            String[] sendParts = line.trim().split("\\s+", 4);
+            if (sendParts.length < 4) System.out.println("Usage: send remoteip remoteport message");
             else
             {
-                String remoteip = getAbsoluteAddress(cmd[1]);
-                Integer remoteport = parsePort(cmd[2]);
+                String remoteip = getAbsoluteAddress(sendParts[1]);
+                Integer remoteport = parsePort(sendParts[2]);
                 if (remoteport == null){
                     System.out.println("Invalid port. Use a number from 1 to 65535.");
                     return;
                 }
-                String data = msgArgsToString(cmd, 3);
+                String data = sendParts[3];
                 Message msg = new Message(remoteip,remoteport,data);
                 messageList.add(msg);
                 sendToSuperpeer(msg);
@@ -470,7 +475,7 @@ public class Node
                 int firstMessage = Math.max(0, history.size() - numMessages);
                 for (int i = history.size() - 1; i >= firstMessage; i--){
                     Message msg = history.get(i);
-                    System.out.println(msg.getTime()+"|"+msg.getSender().username+": "+msg.getData());
+                    System.out.println(msg.getTime()+"|"+msg.getId()+"|"+msg.getSender().username+": "+msg.getData());
                 }
             }
         }else if (cmd[0].equalsIgnoreCase("get")){
@@ -512,6 +517,29 @@ public class Node
         {
             System.out.println("Unknown command");
         }
+    }
+
+    protected void printHelp()
+    {
+        System.out.println("Available commands:");
+        System.out.println("  help                                      Show this command list");
+        System.out.println("  hello                                     Print a greeting");
+        System.out.println("  send <remoteip> <remoteport> <message>   Send a message to a node");
+        System.out.println("  ping <remoteip> <remoteport>             Ping a node and fetch its neighbours");
+        System.out.println("  fetch <remoteip> <remoteport>            Fetch a node's neighbours");
+        System.out.println("  add <remoteip> <remoteport>              Add a remote node");
+        System.out.println("  list                                      List known remote nodes");
+        System.out.println("  pingall                                   Ping all known remote nodes");
+        System.out.println("  fetchall                                  Fetch neighbours from all known remote nodes");
+        System.out.println("  sendall <message>                        Broadcast a message to all nodes");
+        System.out.println("  join <superip> <superport>               Join a superpeer");
+        System.out.println("  listnodes                                 List registered nodes (superpeer only)");
+        System.out.println("  countnodes <superip> <superport>         Request a superpeer's node count");
+        System.out.println("  viewchathistory <num_messages>           Show recent chat messages");
+        System.out.println("  get <message_id>                         Show a message by ID");
+        System.out.println("  listknownsuperpeers                      List known superpeers");
+        System.out.println("  simulateloss <percentage>                Set simulated packet loss (0-100)");
+        System.out.println("  react <message_id> <LIKE|DISLIKE>        React to a message");
     }
 
     public void network(String remoteip, String line)
@@ -576,7 +604,8 @@ public class Node
         received.sender.address = remoteip;
         received.sender.port = -1; 
         messageList.add(received);
-        System.out.println("N> "+remoteUsername+": "+message+" from "+remoteip);
+        //if (received.type != MessageEnum.SYSTEM){System.out.println("N> "+remoteUsername+": "+message+" from "+remoteip);}
+        System.out.println("N> "+formatMessage(received)+" from "+remoteip);
         networkMessageID = messageID;
         if (chatDelivery){
             return;
@@ -844,6 +873,18 @@ public class Node
         }
         return null;
     }
+
+    public String formatMessage(Message message)
+    {
+        String data = message.getData();
+        if (message.getType() == MessageEnum.REACTION){
+            String[] reactionParts = data.split("\\|", 4);
+            if (reactionParts.length == 4){
+                return reactionParts[2] + " reacted " + reactionParts[3];
+            }
+        }
+        return message.getSender().username + ": " + data;
+    }
     public synchronized long nextLogicalTime()
     {
         return ++logicalTime;
@@ -863,7 +904,7 @@ public class Node
                     sp.getUsername(), sp.getAddress(), sp.getPort());
             send(new Message(sp.address,sp.port,"register "+port+" "+username));
             try{
-                Thread.sleep(5000);
+                Thread.sleep(15000);
             } catch (InterruptedException ex) {
                 System.getLogger(Node.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                 return false;
