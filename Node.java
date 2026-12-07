@@ -502,10 +502,6 @@ public class Node
             send(new Message(superpeer.address,superpeer.port,
             "broadcastall "+data));
         }
-        else
-        {
-            System.out.println("Unknown command");
-        }
     }
 
     protected void printHelp()
